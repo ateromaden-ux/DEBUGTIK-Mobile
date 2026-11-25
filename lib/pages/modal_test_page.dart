@@ -149,11 +149,13 @@ class _ModalTestPageState extends State<ModalTestPage> {
   }
 
   void _restart() {
+    _jawabanList.clear();
     setState(() {
       _index = 0;
       _selected = null;
       _confirmed = false;
       _correctCount = 0;
+      _submitResult = null;
       _mode = _ViewMode.attempt;
     });
   }

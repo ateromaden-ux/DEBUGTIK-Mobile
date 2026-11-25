@@ -22,18 +22,18 @@ class GreetingSection extends StatelessWidget {
             Text.rich(
               TextSpan(
                 text: 'Halo, ',
-                style: const TextStyle(
+                style: TextStyle(
                   fontWeight: FontWeight.w600,
                   fontSize: 20,
-                  color: AppColors.slate700,
+                  color: AppColors.textSecondary(context),
                   letterSpacing: -0.3,
                 ),
                 children: [
                   TextSpan(
                     text: name,
-                    style: const TextStyle(
+                    style: TextStyle(
                       fontWeight: FontWeight.w800,
-                      color: AppColors.slate900,
+                      color: AppColors.textPrimary(context),
                     ),
                   ),
                   const TextSpan(text: ' 👋'),
@@ -48,10 +48,10 @@ class GreetingSection extends StatelessWidget {
                 Expanded(
                   child: Text(
                     className,
-                    style: const TextStyle(
+                    style: TextStyle(
                       fontSize: 12,
                       fontWeight: FontWeight.w500,
-                      color: AppColors.slate600,
+                      color: AppColors.textSecondary(context),
                     ),
                   ),
                 ),

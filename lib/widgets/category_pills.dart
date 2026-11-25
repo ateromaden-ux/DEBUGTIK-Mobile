@@ -37,17 +37,17 @@ class CategoryPills extends StatelessWidget {
                   padding: const EdgeInsets.symmetric(horizontal: 14),
                   alignment: Alignment.center,
                   decoration: BoxDecoration(
-                    color: isActive ? AppColors.sky600 : Colors.white,
+                    color: isActive ? AppColors.sky600 : AppColors.cardBackground(context),
                     borderRadius: BorderRadius.circular(999),
-                    border: isActive ? null : Border.all(color: AppColors.slate200),
-                    boxShadow: [BoxShadow(color: Colors.black.withOpacity(0.03), blurRadius: 3)],
+                    border: isActive ? null : Border.all(color: AppColors.cardBorder(context)),
+                    boxShadow: [BoxShadow(color: Colors.black.withValues(alpha: 0.03), blurRadius: 3)],
                   ),
                   child: Text(
                     pill.label,
                     style: TextStyle(
                       fontSize: 12,
                       fontWeight: FontWeight.w500,
-                      color: isActive ? Colors.white : AppColors.slate700,
+                      color: isActive ? Colors.white : AppColors.textPrimary(context),
                     ),
                   ),
                 ),

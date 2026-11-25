@@ -118,10 +118,10 @@ class ModuleCard extends StatelessWidget {
 
     return Container(
       decoration: BoxDecoration(
-        color: Colors.white,
+        color: AppColors.cardBackground(context),
         borderRadius: BorderRadius.circular(20),
         border: Border.all(
-          color: isDone ? const Color(0xFFA7F3D0) : theme.borderColor,
+          color: isDone ? const Color(0xFFA7F3D0) : (Theme.of(context).brightness == Brightness.dark ? const Color(0xFF334155) : theme.borderColor),
           width: 1.2,
         ),
         boxShadow: [
@@ -233,10 +233,10 @@ class ModuleCard extends StatelessWidget {
                       // ── Judul Modul ──
                       Text(
                         module.title,
-                        style: const TextStyle(
+                        style: TextStyle(
                           fontSize: 16.5,
                           fontWeight: FontWeight.w700,
-                          color: AppColors.slate900,
+                          color: AppColors.textPrimary(context),
                           height: 1.3,
                         ),
                         maxLines: 2,
@@ -255,9 +255,9 @@ class ModuleCard extends StatelessWidget {
                           const SizedBox(width: 6),
                           Text(
                             module.categoryLabel,
-                            style: const TextStyle(
+                            style: TextStyle(
                               fontSize: 12,
-                              color: AppColors.slate500,
+                              color: AppColors.textSecondary(context),
                               fontWeight: FontWeight.w500,
                             ),
                           ),
@@ -275,7 +275,7 @@ class ModuleCard extends StatelessWidget {
                               style: TextStyle(
                                 fontSize: 12.5,
                                 fontWeight: FontWeight.w700,
-                                color: isDone ? const Color(0xFF059669) : AppColors.slate800,
+                                color: isDone ? const Color(0xFF059669) : AppColors.textPrimary(context),
                               ),
                             ),
                             Text(

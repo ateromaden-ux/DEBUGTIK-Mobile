@@ -3,6 +3,7 @@ import 'package:image_picker/image_picker.dart';
 import '../models/user.dart';
 import '../services/auth_service.dart';
 import '../services/api_service.dart';
+import '../services/theme_service.dart';
 import '../theme/app_colors.dart';
 import '../widgets/main_scaffold.dart';
 import 'login_page.dart';
@@ -264,10 +265,10 @@ class _ProfilePageState extends State<ProfilePage> {
                 const SizedBox(height: 12),
                 Text(
                   user.name,
-                  style: const TextStyle(
+                  style: TextStyle(
                     fontSize: 18,
                     fontWeight: FontWeight.w700,
-                    color: AppColors.slate900,
+                    color: AppColors.textPrimary(context),
                   ),
                 ),
                 const SizedBox(height: 4),
@@ -293,9 +294,9 @@ class _ProfilePageState extends State<ProfilePage> {
                 Container(
                   padding: const EdgeInsets.all(20),
                   decoration: BoxDecoration(
-                    color: Colors.white,
+                    color: AppColors.cardBackground(context),
                     borderRadius: BorderRadius.circular(20),
-                    border: Border.all(color: AppColors.slate200),
+                    border: Border.all(color: AppColors.cardBorder(context)),
                     boxShadow: [
                       BoxShadow(
                         color: AppColors.slate900.withValues(alpha: 0.04),
@@ -400,6 +401,52 @@ class _ProfilePageState extends State<ProfilePage> {
                 ),
                 const SizedBox(height: 20),
 
+                // ─── PENGATURAN TEMA CARD ───
+                Container(
+                  decoration: BoxDecoration(
+                    color: Theme.of(context).cardColor,
+                    borderRadius: BorderRadius.circular(16),
+                    border: Border.all(color: Theme.of(context).dividerColor),
+                  ),
+                  child: ValueListenableBuilder<ThemeMode>(
+                    valueListenable: ThemeService.themeModeNotifier,
+                    builder: (context, mode, _) {
+                      final isDark = mode == ThemeMode.dark;
+                      return SwitchListTile(
+                        contentPadding: const EdgeInsets.symmetric(horizontal: 16, vertical: 2),
+                        secondary: Container(
+                          padding: const EdgeInsets.all(8),
+                          decoration: BoxDecoration(
+                            color: isDark
+                                ? const Color(0xFFFACC15).withValues(alpha: 0.15)
+                                : AppColors.sky600.withValues(alpha: 0.1),
+                            borderRadius: BorderRadius.circular(10),
+                          ),
+                          child: Icon(
+                            isDark ? Icons.dark_mode_rounded : Icons.light_mode_rounded,
+                            color: isDark ? const Color(0xFFFACC15) : AppColors.sky600,
+                            size: 20,
+                          ),
+                        ),
+                        title: Text(
+                          isDark ? 'Mode Gelap Aktif' : 'Mode Cerah Aktif',
+                          style: const TextStyle(
+                            fontSize: 14,
+                            fontWeight: FontWeight.w600,
+                          ),
+                        ),
+                        subtitle: const Text(
+                          'Tersimpan otomatis di preferensi perangkat',
+                          style: TextStyle(fontSize: 12, color: AppColors.slate400),
+                        ),
+                        value: isDark,
+                        onChanged: (_) => ThemeService.toggleTheme(),
+                      );
+                    },
+                  ),
+                ),
+                const SizedBox(height: 12),
+
                 // ─── TOMBOL KELUAR CARD ───
                 Container(
                   decoration: BoxDecoration(
@@ -461,16 +508,17 @@ class _ProfilePageState extends State<ProfilePage> {
     String? hint,
   }) {
     final errorMessage = _errors?[fieldKey]?[0];
+    final isDark = Theme.of(context).brightness == Brightness.dark;
 
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
         Text(
           label,
-          style: const TextStyle(
+          style: TextStyle(
             fontSize: 12,
             fontWeight: FontWeight.w600,
-            color: AppColors.slate700,
+            color: AppColors.textSecondary(context),
           ),
         ),
         const SizedBox(height: 6),
@@ -480,7 +528,7 @@ class _ProfilePageState extends State<ProfilePage> {
           readOnly: readOnly,
           style: TextStyle(
             fontSize: 14,
-            color: readOnly ? AppColors.slate500 : AppColors.slate900,
+            color: readOnly ? AppColors.textMuted(context) : AppColors.textPrimary(context),
             fontWeight: FontWeight.w500,
           ),
           decoration: InputDecoration(
@@ -488,13 +536,15 @@ class _ProfilePageState extends State<ProfilePage> {
             hintStyle: const TextStyle(fontSize: 13, color: AppColors.slate400),
             prefixIcon: Icon(icon, size: 19, color: readOnly ? AppColors.slate400 : AppColors.slate500),
             filled: true,
-            fillColor: readOnly ? AppColors.slate100 : AppColors.slate50,
+            fillColor: isDark
+                ? (readOnly ? const Color(0xFF1E293B) : const Color(0xFF0F172A))
+                : (readOnly ? AppColors.slate100 : AppColors.slate50),
             contentPadding: const EdgeInsets.symmetric(horizontal: 14, vertical: 12),
             errorText: errorMessage,
             enabledBorder: OutlineInputBorder(
               borderRadius: BorderRadius.circular(12),
               borderSide: BorderSide(
-                color: errorMessage != null ? AppColors.rose400 : AppColors.slate200,
+                color: errorMessage != null ? AppColors.rose400 : AppColors.cardBorder(context),
               ),
             ),
             focusedBorder: OutlineInputBorder(

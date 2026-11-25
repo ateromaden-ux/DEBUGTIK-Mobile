@@ -129,67 +129,33 @@ class QuizSummaryCardState extends State<QuizSummaryCard> {
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
-        // Banner Rapor
-        Container(
-          width: double.infinity,
-          padding: const EdgeInsets.all(12),
-          decoration: BoxDecoration(
-            color: AppColors.slate100,
-            borderRadius: BorderRadius.circular(12),
-            boxShadow: [BoxShadow(color: Colors.black.withValues(alpha: 0.03), blurRadius: 4)],
-          ),
-          child: Row(
-            children: [
-              Container(
-                width: 32,
-                height: 32,
-                decoration: BoxDecoration(color: AppColors.sky600, borderRadius: BorderRadius.circular(8)),
-                child: const Icon(Icons.verified, color: Colors.white, size: 18),
-              ),
-              const SizedBox(width: 10),
-              const Expanded(
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    Text('Kuis Terkoneksi Rapor Siswa',
-                        style: TextStyle(fontSize: 13, fontWeight: FontWeight.w600, color: AppColors.slate900),
-                        overflow: TextOverflow.ellipsis),
-                    Text('Nilai otomatis dikonversi ke Nilai Formatif TIK',
-                        style: TextStyle(fontSize: 11, color: AppColors.slate500), overflow: TextOverflow.ellipsis),
-                  ],
-                ),
-              ),
-              const Icon(Icons.cloud_done, color: AppColors.slate500),
-            ],
-          ),
-        ),
-        const SizedBox(height: 12),
         // Ringkasan kuis
         Container(
           width: double.infinity,
           padding: const EdgeInsets.all(16),
           decoration: BoxDecoration(
-            color: Colors.white,
+            color: AppColors.cardBackground(context),
             borderRadius: BorderRadius.circular(16),
+            border: Border.all(color: AppColors.cardBorder(context)),
             boxShadow: [BoxShadow(color: Colors.black.withValues(alpha: 0.04), blurRadius: 6)],
           ),
           child: Column(
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
-              const Text('Kuis & Asesmen Mandiri',
-                  style: TextStyle(fontSize: 20, fontWeight: FontWeight.w800, color: AppColors.slate900)),
+              Text('Kuis & Asesmen Mandiri',
+                  style: TextStyle(fontSize: 20, fontWeight: FontWeight.w800, color: AppColors.textPrimary(context))),
               const SizedBox(height: 10),
               // Dropdown pemilihan guru
               if (data.guruList.isNotEmpty) ...[
-                _buildGuruDropdown(data.guruList),
+                _buildGuruDropdown(context, data.guruList),
                 const SizedBox(height: 12),
               ],
-              // 3 Metrik
+              // 2 Metrik
               Row(
                 children: [
-                  Expanded(child: _metric(data.skorRerata.toStringAsFixed(1), 'Skor Rerata', AppColors.sky600)),
-                  Expanded(child: _metric('${data.tuntasKuis}/${data.totalKuis}', 'Tuntas Kuis', AppColors.emerald700)),
-                  Expanded(child: _streakMetric(data.hariStreak)),
+                  Expanded(child: _metric(context, data.skorRerata.toStringAsFixed(1), 'Skor Rerata', AppColors.sky600)),
+                  const SizedBox(width: 8),
+                  Expanded(child: _metric(context, '${data.tuntasKuis}/${data.totalKuis}', 'Tuntas Kuis', AppColors.emerald700)),
                 ],
               ),
             ],
@@ -199,29 +165,31 @@ class QuizSummaryCardState extends State<QuizSummaryCard> {
     );
   }
 
-  Widget _buildGuruDropdown(List<GuruInfo> guruList) {
+  Widget _buildGuruDropdown(BuildContext context, List<GuruInfo> guruList) {
+    final isDark = Theme.of(context).brightness == Brightness.dark;
     return Container(
       padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 2),
       decoration: BoxDecoration(
-        color: AppColors.slate50,
+        color: isDark ? const Color(0xFF0F172A) : AppColors.slate50,
         borderRadius: BorderRadius.circular(12),
-        border: Border.all(color: AppColors.slate200),
+        border: Border.all(color: AppColors.cardBorder(context)),
       ),
       child: DropdownButtonHideUnderline(
         child: DropdownButton<int?>(
           value: _selectedGuruId,
           isExpanded: true,
+          dropdownColor: AppColors.cardBackground(context),
           icon: const Icon(Icons.keyboard_arrow_down_rounded, color: AppColors.slate500),
-          style: const TextStyle(fontSize: 13, fontWeight: FontWeight.w600, color: AppColors.slate800),
+          style: TextStyle(fontSize: 13, fontWeight: FontWeight.w600, color: AppColors.textPrimary(context)),
           borderRadius: BorderRadius.circular(12),
           items: [
-            const DropdownMenuItem<int?>(
+            DropdownMenuItem<int?>(
               value: null,
               child: Row(
                 children: [
-                  Icon(Icons.people_rounded, size: 16, color: AppColors.sky600),
-                  SizedBox(width: 8),
-                  Text('Rekap Semua Guru', style: TextStyle(fontSize: 13, fontWeight: FontWeight.w600, color: AppColors.slate800)),
+                  const Icon(Icons.people_rounded, size: 16, color: AppColors.sky600),
+                  const SizedBox(width: 8),
+                  Text('Rekap Semua Guru', style: TextStyle(fontSize: 13, fontWeight: FontWeight.w600, color: AppColors.textPrimary(context))),
                 ],
               ),
             ),
@@ -235,7 +203,7 @@ class QuizSummaryCardState extends State<QuizSummaryCard> {
                     Expanded(
                       child: Text(
                         guru.name,
-                        style: const TextStyle(fontSize: 13, fontWeight: FontWeight.w600, color: AppColors.slate800),
+                        style: TextStyle(fontSize: 13, fontWeight: FontWeight.w600, color: AppColors.textPrimary(context)),
                         overflow: TextOverflow.ellipsis,
                       ),
                     ),
@@ -253,11 +221,15 @@ class QuizSummaryCardState extends State<QuizSummaryCard> {
     );
   }
 
-  Widget _metric(String value, String label, Color color) {
+  Widget _metric(BuildContext context, String value, String label, Color color) {
+    final isDark = Theme.of(context).brightness == Brightness.dark;
     return Container(
       margin: const EdgeInsets.symmetric(horizontal: 3),
       padding: const EdgeInsets.symmetric(vertical: 10),
-      decoration: BoxDecoration(color: AppColors.slate50, borderRadius: BorderRadius.circular(10)),
+      decoration: BoxDecoration(
+        color: isDark ? const Color(0xFF0F172A) : AppColors.slate50,
+        borderRadius: BorderRadius.circular(10),
+      ),
       child: Column(
         children: [
           Text(value, style: TextStyle(fontSize: 18, fontWeight: FontWeight.w800, color: color)),
@@ -265,31 +237,11 @@ class QuizSummaryCardState extends State<QuizSummaryCard> {
           Text(label,
               maxLines: 1,
               overflow: TextOverflow.ellipsis,
-              style: const TextStyle(fontSize: 10, color: AppColors.slate500)),
+              style: TextStyle(fontSize: 10, color: AppColors.textSecondary(context))),
         ],
       ),
     );
   }
 
-  Widget _streakMetric(int streakDays) {
-    return Container(
-      margin: const EdgeInsets.symmetric(horizontal: 3),
-      padding: const EdgeInsets.symmetric(vertical: 10),
-      decoration: BoxDecoration(color: AppColors.slate50, borderRadius: BorderRadius.circular(10)),
-      child: Column(
-        children: [
-          Row(
-            mainAxisAlignment: MainAxisAlignment.center,
-            children: [
-              const Icon(Icons.local_fire_department, size: 16, color: Color(0xFF39B8FD)),
-              const SizedBox(width: 3),
-              Text('$streakDays', style: const TextStyle(fontSize: 18, fontWeight: FontWeight.w800, color: AppColors.slate900)),
-            ],
-          ),
-          const SizedBox(height: 2),
-          const Text('Hari Streak', style: TextStyle(fontSize: 10, color: AppColors.slate500)),
-        ],
-      ),
-    );
-  }
+
 }

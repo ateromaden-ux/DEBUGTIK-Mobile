@@ -8,7 +8,6 @@ import '../widgets/category_pills.dart';
 import '../widgets/greeting_section.dart';
 import '../widgets/main_scaffold.dart';
 import '../widgets/module_card.dart';
-import '../widgets/module_search_bar.dart';
 import '../widgets/animated_fab.dart';
 import '../theme/app_colors.dart';
 import 'reader_page.dart';
@@ -25,8 +24,6 @@ class HomePage extends StatefulWidget {
 
 class _HomePageState extends State<HomePage> {
   String _selectedCategory = 'all';
-  String _searchQuery = '';
-  final TextEditingController _searchController = TextEditingController();
   List<LearningModule> _allModules = [];
   bool _isLoading = true;
   String? _errorMessage;
@@ -68,16 +65,8 @@ class _HomePageState extends State<HomePage> {
   List<LearningModule> get _filteredModules {
     return _allModules.where((m) {
       final matchCat = _selectedCategory == 'all' || m.category == _selectedCategory;
-      final matchKeyword =
-          _searchQuery.isEmpty || m.searchHaystack.contains(_searchQuery.toLowerCase());
-      return matchCat && matchKeyword;
+      return matchCat;
     }).toList();
-  }
-
-  @override
-  void dispose() {
-    _searchController.dispose();
-    super.dispose();
   }
 
   Future<void> _openModuleDirectly(LearningModule m) async {
@@ -206,11 +195,6 @@ class _HomePageState extends State<HomePage> {
                   padding: const EdgeInsets.fromLTRB(16, 16, 16, 24),
                   children: [
                     const GreetingSection(),
-                    const SizedBox(height: 20),
-                    ModuleSearchBar(
-                      controller: _searchController,
-                      onChanged: (v) => setState(() => _searchQuery = v.trim()),
-                    ),
                     const SizedBox(height: 16),
                     CategoryPills(
                       selectedValue: _selectedCategory,

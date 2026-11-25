@@ -4,6 +4,7 @@ import '../widgets/auth_header.dart';
 import '../services/auth_service.dart';
 import '../services/api_service.dart';
 import 'login_page.dart';
+import 'home_page.dart';
 
 class RegisterPage extends StatefulWidget {
   const RegisterPage({super.key});
@@ -75,7 +76,7 @@ class _RegisterPageState extends State<RegisterPage> {
     setState(() => isLoading = true);
 
     try {
-      await AuthService.registerWithApi(
+      final user = await AuthService.registerWithApi(
         name: name,
         email: email,
         password: password,
@@ -87,17 +88,17 @@ class _RegisterPageState extends State<RegisterPage> {
       if (!mounted) return;
 
       ScaffoldMessenger.of(context).showSnackBar(
-        const SnackBar(
-          content: Text('Registrasi berhasil! Silakan login dengan akun baru Anda.'),
-          backgroundColor: Colors.green,
-          duration: Duration(seconds: 3),
+        SnackBar(
+          content: Text('Registrasi berhasil! Selamat datang, ${user.name}!'),
+          backgroundColor: AppColors.emerald700,
+          duration: const Duration(seconds: 3),
         ),
       );
 
-      // Navigate ke halaman login
-      Navigator.pushReplacement(
-        context,
-        MaterialPageRoute(builder: (_) => const LoginPage()),
+      // Langsung masuk ke dashboard siswa (HomePage)
+      Navigator.of(context).pushAndRemoveUntil(
+        MaterialPageRoute(builder: (_) => const HomePage()),
+        (route) => false,
       );
     } on ApiException catch (e) {
       if (!mounted) return;

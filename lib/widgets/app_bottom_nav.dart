@@ -76,7 +76,7 @@ class AppBottomNav extends StatelessWidget {
 
     return Container(
       decoration: BoxDecoration(
-        color: Colors.white,
+        color: Theme.of(context).cardColor,
         boxShadow: [
           BoxShadow(
             color: AppColors.slate900.withValues(alpha: 0.06),
@@ -84,8 +84,8 @@ class AppBottomNav extends StatelessWidget {
             offset: const Offset(0, -4),
           ),
         ],
-        border: const Border(
-          top: BorderSide(color: AppColors.slate100, width: 1.2),
+        border: Border(
+          top: BorderSide(color: Theme.of(context).dividerColor, width: 1.2),
         ),
       ),
       child: SafeArea(

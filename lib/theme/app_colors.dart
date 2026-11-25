@@ -52,4 +52,39 @@ class AppColors {
   static const rose300 = Color(0xFFFDA4AF);
   static const rose400 = Color(0xFFFB7185);
   static const rose500 = Color(0xFFF43F5E);
+
+  /// Helper untuk warna teks utama yang adaptif terhadap mode cerah / gelap
+  static Color textPrimary(BuildContext context) {
+    return Theme.of(context).brightness == Brightness.dark
+        ? const Color(0xFFF8FAFC)
+        : AppColors.slate900;
+  }
+
+  /// Helper untuk warna teks sekunder yang adaptif
+  static Color textSecondary(BuildContext context) {
+    return Theme.of(context).brightness == Brightness.dark
+        ? const Color(0xFF94A3B8)
+        : AppColors.slate600;
+  }
+
+  /// Helper untuk warna teks redup / muted yang adaptif
+  static Color textMuted(BuildContext context) {
+    return Theme.of(context).brightness == Brightness.dark
+        ? const Color(0xFF64748B)
+        : AppColors.slate400;
+  }
+
+  /// Helper untuk background kartu yang adaptif
+  static Color cardBackground(BuildContext context) {
+    return Theme.of(context).brightness == Brightness.dark
+        ? const Color(0xFF1E293B)
+        : Colors.white;
+  }
+
+  /// Helper untuk border kartu yang adaptif
+  static Color cardBorder(BuildContext context) {
+    return Theme.of(context).brightness == Brightness.dark
+        ? const Color(0xFF334155)
+        : AppColors.slate200;
+  }
 }

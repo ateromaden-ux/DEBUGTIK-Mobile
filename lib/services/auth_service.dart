@@ -58,7 +58,8 @@ class AuthService {
     }
 
     // Ambil user dari data atau top-level
-    final userData = (data?['user'] ?? response['user']) as Map<String, dynamic>?;
+    final userData =
+        (data?['user'] ?? response['user']) as Map<String, dynamic>?;
     if (userData == null) {
       throw const ApiException(
         statusCode: 0,
@@ -93,7 +94,10 @@ class AuthService {
     if (kelas != null && kelas.isNotEmpty) body['kelas'] = kelas;
     if (noHp != null && noHp.isNotEmpty) body['no_hp'] = noHp;
 
-    final response = await ApiService.post('/student/auth/register', body: body);
+    final response = await ApiService.post(
+      '/student/auth/register',
+      body: body,
+    );
 
     // Register tidak mengembalikan token — hanya data user
     final data = response['data'] as Map<String, dynamic>?;
@@ -218,11 +222,7 @@ class AuthService {
     final response = await ApiService.put(
       '/student/auth/profile',
       token: token,
-      body: {
-        'name': name,
-        'kelas': kelas,
-        'no_hp': noHp,
-      },
+      body: {'name': name, 'kelas': kelas, 'no_hp': noHp},
     );
 
     final userData = response['data'] as Map<String, dynamic>;
@@ -267,6 +267,48 @@ class AuthService {
         'password_confirmation': passwordConfirmation,
       },
     );
+  }
+
+  /// Minta pengiriman kode OTP reset kata sandi ke email.
+  static Future<Map<String, dynamic>> requestPasswordResetOtp(
+    String email,
+  ) async {
+    final response = await ApiService.post(
+      '/auth/forgot-password',
+      body: {'email': email},
+    );
+    return response;
+  }
+
+  /// Verifikasi kode OTP 6-digit.
+  static Future<Map<String, dynamic>> verifyPasswordResetOtp({
+    required String email,
+    required String otp,
+  }) async {
+    final response = await ApiService.post(
+      '/auth/verify-otp',
+      body: {'email': email, 'otp': otp},
+    );
+    return response;
+  }
+
+  /// Simpan kata sandi baru setelah OTP diverifikasi.
+  static Future<Map<String, dynamic>> resetPasswordWithOtp({
+    required String email,
+    required String otp,
+    required String password,
+    required String passwordConfirmation,
+  }) async {
+    final response = await ApiService.post(
+      '/auth/reset-password',
+      body: {
+        'email': email,
+        'otp': otp,
+        'password': password,
+        'password_confirmation': passwordConfirmation,
+      },
+    );
+    return response;
   }
 
   /// Bersihkan token dan data user lokal (dipakai saat 401 redirect).

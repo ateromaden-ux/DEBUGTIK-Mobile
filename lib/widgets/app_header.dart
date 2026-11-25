@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 import '../models/user.dart';
 import '../services/auth_service.dart';
+import '../services/theme_service.dart';
 import '../theme/app_colors.dart';
 import '../pages/profile_page.dart';
 
@@ -30,11 +31,11 @@ class AppHeader extends StatelessWidget implements PreferredSizeWidget {
           height: 64,
           padding: const EdgeInsets.symmetric(horizontal: 16),
           decoration: BoxDecoration(
-            color: Colors.white.withOpacity(0.95),
-            border: const Border(bottom: BorderSide(color: AppColors.slate200)),
+            color: Theme.of(context).cardColor,
+            border: Border(bottom: BorderSide(color: Theme.of(context).dividerColor)),
             boxShadow: [
               BoxShadow(
-                color: Colors.black.withOpacity(0.03),
+                color: Colors.black.withValues(alpha: 0.03),
                 blurRadius: 6,
                 offset: const Offset(0, 2),
               ),
@@ -50,7 +51,7 @@ class AppHeader extends StatelessWidget implements PreferredSizeWidget {
                   borderRadius: BorderRadius.circular(12),
                   boxShadow: [
                     BoxShadow(
-                      color: AppColors.sky600.withOpacity(0.3),
+                      color: AppColors.sky600.withValues(alpha: 0.3),
                       blurRadius: 6,
                       offset: const Offset(0, 2),
                     ),
@@ -66,10 +67,10 @@ class AppHeader extends StatelessWidget implements PreferredSizeWidget {
                     children: [
                       Text(
                         title,
-                        style: const TextStyle(
+                        style: TextStyle(
                           fontWeight: FontWeight.w800,
                           fontSize: 18,
-                          color: AppColors.slate900,
+                          color: AppColors.textPrimary(context),
                           letterSpacing: -0.3,
                         ),
                       ),
@@ -95,19 +96,31 @@ class AppHeader extends StatelessWidget implements PreferredSizeWidget {
                   ),
                   Text(
                     subtitle,
-                    style: const TextStyle(
+                    style: TextStyle(
                       fontSize: 11,
-                      color: AppColors.slate500,
+                      color: AppColors.textSecondary(context),
                       fontWeight: FontWeight.w500,
                     ),
                   ),
                 ],
               ),
               const Spacer(),
-              IconButton(
-                onPressed: onSearchTap ?? () {},
-                icon: const Icon(Icons.search, color: AppColors.slate600),
+              ValueListenableBuilder<ThemeMode>(
+                valueListenable: ThemeService.themeModeNotifier,
+                builder: (context, themeMode, _) {
+                  final isDark = themeMode == ThemeMode.dark;
+                  return IconButton(
+                    tooltip: isDark ? 'Mode Cerah' : 'Mode Gelap',
+                    icon: Icon(
+                      isDark ? Icons.light_mode_rounded : Icons.dark_mode_outlined,
+                      color: isDark ? const Color(0xFFFACC15) : AppColors.slate600,
+                      size: 20,
+                    ),
+                    onPressed: () => ThemeService.toggleTheme(),
+                  );
+                },
               ),
+              const SizedBox(width: 4),
               GestureDetector(
                 onTap: () => Navigator.push(context, MaterialPageRoute(builder: (_) => const ProfilePage())),
                 child: CircleAvatar(
