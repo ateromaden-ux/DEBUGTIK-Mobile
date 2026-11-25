@@ -1,6 +1,6 @@
 import 'package:flutter/material.dart';
-
 import 'pages/splash_page.dart';
+import 'services/api_service.dart';
 import 'theme/app_colors.dart';
 
 void main() {
@@ -15,6 +15,7 @@ class DebugTikApp extends StatelessWidget {
     return MaterialApp(
       title: 'DebugTIK',
       debugShowCheckedModeBanner: false,
+      navigatorKey: navigatorKey, // global key untuk redirect 401
       theme: ThemeData(
         useMaterial3: true,
         fontFamily: 'Inter',

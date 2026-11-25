@@ -20,6 +20,7 @@ class MainScaffold extends StatelessWidget {
   final int currentIndex;
   final String headerTitle;
   final String headerSubtitle;
+  final Widget? floatingActionButton;
 
   const MainScaffold({
     super.key,
@@ -27,6 +28,7 @@ class MainScaffold extends StatelessWidget {
     required this.currentIndex,
     this.headerTitle = 'DebugTIK',
     this.headerSubtitle = 'Modul Pembelajaran',
+    this.floatingActionButton,
   });
 
   @override
@@ -43,6 +45,7 @@ class MainScaffold extends StatelessWidget {
         ),
       ),
       bottomNavigationBar: AppBottomNav(currentIndex: currentIndex),
+      floatingActionButton: floatingActionButton,
     );
   }
 }

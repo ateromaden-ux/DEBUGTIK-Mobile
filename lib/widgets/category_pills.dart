@@ -22,30 +22,6 @@ class CategoryPills extends StatelessWidget {
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
-        Row(
-          mainAxisAlignment: MainAxisAlignment.spaceBetween,
-          children: [
-            const Text(
-              'KATEGORI MATERI',
-              style: TextStyle(
-                fontFamily: 'monospace',
-                fontSize: 11,
-                color: AppColors.slate500,
-                fontWeight: FontWeight.w600,
-                letterSpacing: 0.5,
-              ),
-            ),
-            Text(
-              '${pills.length} Kategori',
-              style: const TextStyle(
-                  fontFamily: 'monospace',
-                  fontSize: 12,
-                  color: AppColors.sky700,
-                  fontWeight: FontWeight.w500),
-            ),
-          ],
-        ),
-        const SizedBox(height: 8),
         SizedBox(
           height: 32,
           child: ListView.separated(

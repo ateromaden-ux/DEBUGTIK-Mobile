@@ -1,84 +1,66 @@
 import 'package:flutter/material.dart';
 
+import '../models/user.dart';
+import '../services/auth_service.dart';
 import '../theme/app_colors.dart';
 
-/// Baris sapaan "Halo, {nama}" + badge Live Sync + info kelas.
+/// Baris sapaan "Halo, {nama}" + info kelas + info guru.
 class GreetingSection extends StatelessWidget {
-  final String userName;
-  final String className;
-
-  const GreetingSection({
-    super.key,
-    this.userName = 'Alifia',
-    this.className = 'Kelas XI TIK 2 • Pemrograman Web & Logika',
-  });
+  const GreetingSection({super.key});
 
   @override
   Widget build(BuildContext context) {
-    return Column(
-      crossAxisAlignment: CrossAxisAlignment.start,
-      children: [
-        Row(
-          mainAxisAlignment: MainAxisAlignment.spaceBetween,
+    return ValueListenableBuilder<User?>(
+      valueListenable: AuthService.userNotifier,
+      builder: (context, user, _) {
+        final name = user?.firstName ?? 'Siswa';
+        final className = user?.kelas ?? 'Belum ada kelas';
+
+        return Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
           children: [
             Text.rich(
               TextSpan(
-                text: 'Halo, $userName ',
+                text: 'Halo, ',
                 style: const TextStyle(
-                  fontWeight: FontWeight.bold,
+                  fontWeight: FontWeight.w600,
                   fontSize: 20,
-                  color: AppColors.slate900,
+                  color: AppColors.slate700,
                   letterSpacing: -0.3,
                 ),
-                children: const [TextSpan(text: '👋')],
-              ),
-            ),
-            Container(
-              padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 5),
-              decoration: BoxDecoration(
-                color: AppColors.emerald50,
-                borderRadius: BorderRadius.circular(999),
-                border: Border.all(color: AppColors.emerald200.withOpacity(0.6)),
-              ),
-              child: Row(
-                mainAxisSize: MainAxisSize.min,
                 children: [
-                  Container(
-                    width: 8,
-                    height: 8,
-                    decoration: const BoxDecoration(
-                        color: AppColors.emerald500, shape: BoxShape.circle),
-                  ),
-                  const SizedBox(width: 6),
-                  const Text(
-                    'Live Sync',
-                    style: TextStyle(
-                      fontFamily: 'monospace',
-                      fontSize: 11,
-                      fontWeight: FontWeight.w500,
-                      color: AppColors.emerald700,
+                  TextSpan(
+                    text: name,
+                    style: const TextStyle(
+                      fontWeight: FontWeight.w800,
+                      color: AppColors.slate900,
                     ),
                   ),
+                  const TextSpan(text: ' 👋'),
                 ],
               ),
             ),
-          ],
-        ),
-        const SizedBox(height: 4),
-        Row(
-          children: [
-            const Icon(Icons.school, size: 16, color: AppColors.sky600),
-            const SizedBox(width: 6),
-            Text(
-              className,
-              style: const TextStyle(
-                  fontSize: 12,
-                  fontWeight: FontWeight.w500,
-                  color: AppColors.slate600),
+            const SizedBox(height: 6),
+            Row(
+              children: [
+                Icon(Icons.school, size: 15, color: AppColors.sky600),
+                const SizedBox(width: 6),
+                Expanded(
+                  child: Text(
+                    className,
+                    style: const TextStyle(
+                      fontSize: 12,
+                      fontWeight: FontWeight.w500,
+                      color: AppColors.slate600,
+                    ),
+                  ),
+                ),
+              ],
             ),
+            const SizedBox(height: 4),
           ],
-        ),
-      ],
+        );
+      },
     );
   }
 }

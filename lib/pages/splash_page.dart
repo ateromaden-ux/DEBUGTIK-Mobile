@@ -23,12 +23,12 @@ class _SplashPageState extends State<SplashPage> {
   }
 
   Future<void> _checkLoginStatus() async {
-    final loggedIn = await AuthService.isLoggedIn();
+    final user = await AuthService.validateSession();
     if (!mounted) return;
 
     Navigator.of(context).pushReplacement(
       MaterialPageRoute(
-        builder: (_) => loggedIn ? const HomePage() : const LoginPage(),
+        builder: (_) => user != null ? const HomePage() : const LoginPage(),
       ),
     );
   }

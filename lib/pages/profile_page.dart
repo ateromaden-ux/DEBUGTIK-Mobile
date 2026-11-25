@@ -1,0 +1,509 @@
+import 'package:flutter/material.dart';
+import 'package:image_picker/image_picker.dart';
+import '../models/user.dart';
+import '../services/auth_service.dart';
+import '../services/api_service.dart';
+import '../theme/app_colors.dart';
+import '../widgets/main_scaffold.dart';
+import 'login_page.dart';
+
+class ProfilePage extends StatefulWidget {
+  const ProfilePage({super.key});
+
+  @override
+  State<ProfilePage> createState() => _ProfilePageState();
+}
+
+class _ProfilePageState extends State<ProfilePage> {
+  final _nameController = TextEditingController();
+  final _emailController = TextEditingController();
+  final _kelasController = TextEditingController();
+  final _noHpController = TextEditingController();
+
+  bool _isLoading = false;
+  bool _isUploadingPhoto = false;
+  Map<String, dynamic>? _errors;
+
+  @override
+  void initState() {
+    super.initState();
+    _loadCurrentUserData();
+  }
+
+  void _loadCurrentUserData() {
+    final user = AuthService.currentUser;
+    if (user != null) {
+      _nameController.text = user.name;
+      _emailController.text = user.email;
+      _kelasController.text = user.kelas ?? '';
+      _noHpController.text = user.noHp ?? '';
+    }
+  }
+
+  @override
+  void dispose() {
+    _nameController.dispose();
+    _emailController.dispose();
+    _kelasController.dispose();
+    _noHpController.dispose();
+    super.dispose();
+  }
+
+  Future<void> _updateProfile() async {
+    setState(() {
+      _isLoading = true;
+      _errors = null;
+    });
+
+    try {
+      await AuthService.updateProfile(
+        name: _nameController.text.trim(),
+        kelas: _kelasController.text.trim(),
+        noHp: _noHpController.text.trim(),
+        email: _emailController.text.trim(),
+      );
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          const SnackBar(
+            content: Text('Profil berhasil diperbarui!'),
+            backgroundColor: AppColors.emerald600,
+            behavior: SnackBarBehavior.floating,
+          ),
+        );
+      }
+    } on ApiException catch (e) {
+      setState(() => _errors = e.errors);
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(
+            content: Text(e.message),
+            backgroundColor: AppColors.rose500,
+            behavior: SnackBarBehavior.floating,
+          ),
+        );
+      }
+    } catch (e) {
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          const SnackBar(
+            content: Text('Gagal memperbarui profil. Periksa koneksi internet.'),
+            backgroundColor: AppColors.rose500,
+            behavior: SnackBarBehavior.floating,
+          ),
+        );
+      }
+    } finally {
+      if (mounted) setState(() => _isLoading = false);
+    }
+  }
+
+  Future<void> _pickImage() async {
+    final picker = ImagePicker();
+    final file = await picker.pickImage(
+      source: ImageSource.gallery,
+      maxWidth: 800,
+      maxHeight: 800,
+      imageQuality: 85,
+    );
+
+    if (file != null) {
+      setState(() => _isUploadingPhoto = true);
+      try {
+        final bytes = await file.readAsBytes();
+        await AuthService.uploadPhoto(
+          fileBytes: bytes,
+          filename: file.name,
+        );
+        if (mounted) {
+          ScaffoldMessenger.of(context).showSnackBar(
+            const SnackBar(
+              content: Text('Foto profil berhasil diunggah!'),
+              backgroundColor: AppColors.emerald600,
+              behavior: SnackBarBehavior.floating,
+            ),
+          );
+        }
+      } on ApiException catch (e) {
+        if (mounted) {
+          ScaffoldMessenger.of(context).showSnackBar(
+            SnackBar(
+              content: Text(e.message),
+              backgroundColor: AppColors.rose500,
+              behavior: SnackBarBehavior.floating,
+            ),
+          );
+        }
+      } catch (e) {
+        if (mounted) {
+          ScaffoldMessenger.of(context).showSnackBar(
+            SnackBar(
+              content: Text('Gagal mengunggah foto profil: $e'),
+              backgroundColor: AppColors.rose500,
+              behavior: SnackBarBehavior.floating,
+            ),
+          );
+        }
+      } finally {
+        if (mounted) setState(() => _isUploadingPhoto = false);
+      }
+    }
+  }
+
+  Future<void> _confirmLogout() async {
+    final confirmed = await showDialog<bool>(
+      context: context,
+      builder: (dialogCtx) => AlertDialog(
+        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(16)),
+        title: const Text('Konfirmasi Keluar', style: TextStyle(fontWeight: FontWeight.bold)),
+        content: const Text('Apakah Anda yakin ingin keluar dari akun ini?'),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.pop(dialogCtx, false),
+            child: const Text('Batal', style: TextStyle(color: AppColors.slate600)),
+          ),
+          ElevatedButton(
+            style: ElevatedButton.styleFrom(
+              backgroundColor: AppColors.rose500,
+              foregroundColor: Colors.white,
+              shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(8)),
+            ),
+            onPressed: () => Navigator.pop(dialogCtx, true),
+            child: const Text('Keluar'),
+          ),
+        ],
+      ),
+    );
+
+    if (confirmed == true) {
+      await AuthService.logoutWithApi();
+      if (mounted) {
+        Navigator.pushAndRemoveUntil(
+          context,
+          MaterialPageRoute(builder: (_) => const LoginPage()),
+          (r) => false,
+        );
+      }
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return MainScaffold(
+      currentIndex: 3,
+      headerTitle: 'Profil',
+      headerSubtitle: 'Pengaturan Akun',
+      body: ValueListenableBuilder<User?>(
+        valueListenable: AuthService.userNotifier,
+        builder: (context, user, _) {
+          if (user == null) {
+            return const Center(child: CircularProgressIndicator());
+          }
+
+          return SingleChildScrollView(
+            padding: const EdgeInsets.symmetric(horizontal: 20, vertical: 24),
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.center,
+              children: [
+                // ─── AVATAR SECTION DENGAN BADGE KAMERA ───
+                Center(
+                  child: Stack(
+                    alignment: Alignment.bottomRight,
+                    children: [
+                      Container(
+                        width: 104,
+                        height: 104,
+                        decoration: BoxDecoration(
+                          shape: BoxShape.circle,
+                          color: AppColors.sky100,
+                          border: Border.all(color: Colors.white, width: 3),
+                          boxShadow: [
+                            BoxShadow(
+                              color: AppColors.slate900.withValues(alpha: 0.08),
+                              blurRadius: 16,
+                              offset: const Offset(0, 4),
+                            ),
+                          ],
+                        ),
+                        child: ClipOval(
+                          child: _isUploadingPhoto
+                              ? const Center(child: CircularProgressIndicator(strokeWidth: 2.5))
+                              : user.fotoProfil != null && user.fotoProfil!.isNotEmpty
+                                  ? Image.network(
+                                      user.fotoProfil!,
+                                      fit: BoxFit.cover,
+                                      errorBuilder: (_, __, ___) => _buildInitialsAvatar(user),
+                                    )
+                                  : _buildInitialsAvatar(user),
+                        ),
+                      ),
+                      GestureDetector(
+                        onTap: _isUploadingPhoto ? null : _pickImage,
+                        child: Container(
+                          padding: const EdgeInsets.all(7),
+                          decoration: BoxDecoration(
+                            color: AppColors.primaryBlue,
+                            shape: BoxShape.circle,
+                            border: Border.all(color: Colors.white, width: 2),
+                            boxShadow: [
+                              BoxShadow(
+                                color: AppColors.slate900.withValues(alpha: 0.15),
+                                blurRadius: 6,
+                              ),
+                            ],
+                          ),
+                          child: const Icon(
+                            Icons.camera_alt_rounded,
+                            size: 16,
+                            color: Colors.white,
+                          ),
+                        ),
+                      ),
+                    ],
+                  ),
+                ),
+                const SizedBox(height: 12),
+                Text(
+                  user.name,
+                  style: const TextStyle(
+                    fontSize: 18,
+                    fontWeight: FontWeight.w700,
+                    color: AppColors.slate900,
+                  ),
+                ),
+                const SizedBox(height: 4),
+                Container(
+                  padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 3),
+                  decoration: BoxDecoration(
+                    color: AppColors.sky50,
+                    borderRadius: BorderRadius.circular(20),
+                    border: Border.all(color: AppColors.sky200),
+                  ),
+                  child: Text(
+                    user.kelas != null && user.kelas!.isNotEmpty ? user.kelas! : 'Siswa',
+                    style: const TextStyle(
+                      fontSize: 12,
+                      fontWeight: FontWeight.w600,
+                      color: AppColors.sky700,
+                    ),
+                  ),
+                ),
+                const SizedBox(height: 24),
+
+                // ─── FORM CONTAINER CARD ───
+                Container(
+                  padding: const EdgeInsets.all(20),
+                  decoration: BoxDecoration(
+                    color: Colors.white,
+                    borderRadius: BorderRadius.circular(20),
+                    border: Border.all(color: AppColors.slate200),
+                    boxShadow: [
+                      BoxShadow(
+                        color: AppColors.slate900.withValues(alpha: 0.04),
+                        blurRadius: 12,
+                        offset: const Offset(0, 3),
+                      ),
+                    ],
+                  ),
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      const Row(
+                        children: [
+                          Icon(Icons.badge_outlined, size: 18, color: AppColors.primaryBlue),
+                          SizedBox(width: 8),
+                          Text(
+                            'Informasi Pribadi',
+                            style: TextStyle(
+                              fontSize: 14,
+                              fontWeight: FontWeight.w700,
+                              color: AppColors.slate800,
+                            ),
+                          ),
+                        ],
+                      ),
+                      const SizedBox(height: 16),
+                      _buildModernField(
+                        controller: _nameController,
+                        label: 'Nama Lengkap',
+                        icon: Icons.person_outline_rounded,
+                        fieldKey: 'name',
+                      ),
+                      const SizedBox(height: 14),
+                      _buildModernField(
+                        controller: _emailController,
+                        label: 'Alamat Email',
+                        icon: Icons.mail_outline_rounded,
+                        fieldKey: 'email',
+                        readOnly: true, // Email siswa unik/identitas akun
+                        hint: 'Email tidak dapat diubah',
+                      ),
+                      const SizedBox(height: 14),
+                      _buildModernField(
+                        controller: _kelasController,
+                        label: 'Kelas',
+                        icon: Icons.school_outlined,
+                        fieldKey: 'kelas',
+                        hint: 'Contoh: INFORMATIKA XII-7',
+                      ),
+                      const SizedBox(height: 14),
+                      _buildModernField(
+                        controller: _noHpController,
+                        label: 'Nomor WhatsApp / HP',
+                        icon: Icons.phone_outlined,
+                        fieldKey: 'no_hp',
+                        keyboardType: TextInputType.phone,
+                        hint: '08xxxxxxxxxx (opsional)',
+                      ),
+                      const SizedBox(height: 22),
+
+                      // ─── TOMBOL SIMPAN ───
+                      SizedBox(
+                        width: double.infinity,
+                        height: 48,
+                        child: ElevatedButton(
+                          style: ElevatedButton.styleFrom(
+                            backgroundColor: AppColors.primaryBlue,
+                            foregroundColor: Colors.white,
+                            elevation: 0,
+                            shape: RoundedRectangleBorder(
+                              borderRadius: BorderRadius.circular(12),
+                            ),
+                          ),
+                          onPressed: _isLoading ? null : _updateProfile,
+                          child: _isLoading
+                              ? const SizedBox(
+                                  width: 20,
+                                  height: 20,
+                                  child: CircularProgressIndicator(
+                                    strokeWidth: 2,
+                                    color: Colors.white,
+                                  ),
+                                )
+                              : const Row(
+                                  mainAxisAlignment: MainAxisAlignment.center,
+                                  children: [
+                                    Icon(Icons.save_outlined, size: 18),
+                                    SizedBox(width: 8),
+                                    Text(
+                                      'Simpan Perubahan',
+                                      style: TextStyle(
+                                        fontSize: 14,
+                                        fontWeight: FontWeight.w600,
+                                      ),
+                                    ),
+                                  ],
+                                ),
+                        ),
+                      ),
+                    ],
+                  ),
+                ),
+                const SizedBox(height: 20),
+
+                // ─── TOMBOL KELUAR CARD ───
+                Container(
+                  decoration: BoxDecoration(
+                    color: Colors.white,
+                    borderRadius: BorderRadius.circular(16),
+                    border: Border.all(color: AppColors.slate200),
+                  ),
+                  child: ListTile(
+                    contentPadding: const EdgeInsets.symmetric(horizontal: 16, vertical: 4),
+                    leading: Container(
+                      padding: const EdgeInsets.all(8),
+                      decoration: BoxDecoration(
+                        color: AppColors.rose500.withValues(alpha: 0.1),
+                        borderRadius: BorderRadius.circular(10),
+                      ),
+                      child: const Icon(Icons.logout_rounded, color: AppColors.rose500, size: 20),
+                    ),
+                    title: const Text(
+                      'Keluar dari Akun',
+                      style: TextStyle(
+                        fontSize: 14,
+                        fontWeight: FontWeight.w600,
+                        color: AppColors.rose500,
+                      ),
+                    ),
+                    trailing: const Icon(Icons.chevron_right_rounded, color: AppColors.slate400),
+                    onTap: _confirmLogout,
+                  ),
+                ),
+                const SizedBox(height: 20),
+              ],
+            ),
+          );
+        },
+      ),
+    );
+  }
+
+  Widget _buildInitialsAvatar(User user) {
+    return Center(
+      child: Text(
+        user.initials,
+        style: const TextStyle(
+          fontSize: 36,
+          fontWeight: FontWeight.w800,
+          color: AppColors.primaryBlue,
+        ),
+      ),
+    );
+  }
+
+  Widget _buildModernField({
+    required TextEditingController controller,
+    required String label,
+    required IconData icon,
+    required String fieldKey,
+    TextInputType? keyboardType,
+    bool readOnly = false,
+    String? hint,
+  }) {
+    final errorMessage = _errors?[fieldKey]?[0];
+
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        Text(
+          label,
+          style: const TextStyle(
+            fontSize: 12,
+            fontWeight: FontWeight.w600,
+            color: AppColors.slate700,
+          ),
+        ),
+        const SizedBox(height: 6),
+        TextField(
+          controller: controller,
+          keyboardType: keyboardType,
+          readOnly: readOnly,
+          style: TextStyle(
+            fontSize: 14,
+            color: readOnly ? AppColors.slate500 : AppColors.slate900,
+            fontWeight: FontWeight.w500,
+          ),
+          decoration: InputDecoration(
+            hintText: hint,
+            hintStyle: const TextStyle(fontSize: 13, color: AppColors.slate400),
+            prefixIcon: Icon(icon, size: 19, color: readOnly ? AppColors.slate400 : AppColors.slate500),
+            filled: true,
+            fillColor: readOnly ? AppColors.slate100 : AppColors.slate50,
+            contentPadding: const EdgeInsets.symmetric(horizontal: 14, vertical: 12),
+            errorText: errorMessage,
+            enabledBorder: OutlineInputBorder(
+              borderRadius: BorderRadius.circular(12),
+              borderSide: BorderSide(
+                color: errorMessage != null ? AppColors.rose400 : AppColors.slate200,
+              ),
+            ),
+            focusedBorder: OutlineInputBorder(
+              borderRadius: BorderRadius.circular(12),
+              borderSide: const BorderSide(color: AppColors.primaryBlue, width: 1.5),
+            ),
+          ),
+        ),
+      ],
+    );
+  }
+}
