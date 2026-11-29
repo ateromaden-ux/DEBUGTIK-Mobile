@@ -3,6 +3,7 @@ import 'package:flutter/material.dart';
 import '../models/quiz.dart';
 import '../services/api_service.dart';
 import '../services/auth_service.dart';
+import '../services/offline_cache_service.dart';
 import '../services/quiz_service.dart';
 import '../theme/app_colors.dart';
 import '../widgets/main_scaffold.dart';
@@ -50,6 +51,9 @@ class PublishedQuiz {
   factory PublishedQuiz.fromJson(Map<String, dynamic> json) {
     final guru = json['guru'] as Map<String, dynamic>?;
     final progres = json['progres'] as Map<String, dynamic>?;
+    final totalPercobaan = (progres?['total_percobaan'] as num?)?.toInt() ?? 0;
+    final score = (progres?['nilai_kuis'] as num?)?.toInt();
+    final kkm = (json['kkm'] as num?)?.toInt() ?? 75;
     return PublishedQuiz(
       id: json['id'] as int,
       idKuis: json['id_kuis'] as String? ?? 'KUIS',
@@ -57,17 +61,29 @@ class PublishedQuiz {
       deskripsi: json['deskripsi'] as String? ?? '',
       materiId: json['materi_id'] as int?,
       kategori: json['kategori'] as String? ?? 'Kuis Mandiri',
-      kkm: json['kkm'] as int? ?? 75,
+      kkm: kkm,
       totalSoal: json['total_soal'] as int? ?? 5,
       estimasiMenit: json['estimasi_menit'] as int? ?? 15,
       publishedAt: json['published_at'] as String?,
       guruName: guru?['name'] as String?,
       guruId: guru?['id'] as int?,
-      isCompleted: progres?['selesai'] as bool? ?? false,
-      score: progres?['nilai_kuis'] as int?,
-      totalPercobaan: progres?['total_percobaan'] as int? ?? 0,
+      isCompleted:
+          progres?['selesai'] as bool? ??
+          (totalPercobaan > 0 && score != null && score >= kkm),
+      score: totalPercobaan > 0 ? score : null,
+      totalPercobaan: totalPercobaan,
     );
   }
+
+  bool get hasAttempt => totalPercobaan > 0;
+}
+
+List<PublishedQuiz> filterQuizzesByGuru(
+  List<PublishedQuiz> quizzes,
+  int? guruId,
+) {
+  if (guruId == null) return quizzes;
+  return quizzes.where((quiz) => quiz.guruId == guruId).toList();
 }
 
 /// Halaman Kuis / Evaluasi (tab index 1)
@@ -79,8 +95,10 @@ class TestPage extends StatefulWidget {
 }
 
 class _TestPageState extends State<TestPage> {
-  final GlobalKey<QuizSummaryCardState> _summaryKey = GlobalKey<QuizSummaryCardState>();
+  final GlobalKey<QuizSummaryCardState> _summaryKey =
+      GlobalKey<QuizSummaryCardState>();
   List<PublishedQuiz> _quizList = [];
+  int? _selectedGuruId;
   bool _isLoading = true;
   String? _errorMessage;
 
@@ -91,7 +109,8 @@ class _TestPageState extends State<TestPage> {
   }
 
   Future<void> _loadQuizzes() async {
-    _summaryKey.currentState?.fetchRekap();
+    await _summaryKey.currentState?.fetchRekap();
+    if (!mounted) return;
     setState(() {
       _isLoading = true;
       _errorMessage = null;
@@ -105,12 +124,34 @@ class _TestPageState extends State<TestPage> {
       final quizzes = data
           .map((json) => PublishedQuiz.fromJson(json as Map<String, dynamic>))
           .toList();
+      await OfflineCacheService.cacheQuizList(data);
 
+      if (!mounted) return;
       setState(() {
         _quizList = quizzes;
         _isLoading = false;
       });
     } catch (e) {
+      if (!mounted) return;
+      final cached = await OfflineCacheService.getCachedQuiz();
+      if (!mounted) return;
+      if (cached != null && cached.isNotEmpty) {
+        final quizzes = cached
+            .map((json) => PublishedQuiz.fromJson(json))
+            .toList();
+        setState(() {
+          _quizList = quizzes;
+          _isLoading = false;
+          _errorMessage = null;
+        });
+        ScaffoldMessenger.of(context).showSnackBar(
+          const SnackBar(
+            content: Text('Menampilkan kuis dari cache offline'),
+            behavior: SnackBarBehavior.floating,
+          ),
+        );
+        return;
+      }
       setState(() {
         _isLoading = false;
         _errorMessage = 'Gagal memuat kuis: $e';
@@ -134,114 +175,153 @@ class _TestPageState extends State<TestPage> {
       if (!mounted) return;
       Navigator.of(context).pop();
 
-      Navigator.of(context).push(
-        MaterialPageRoute(
-          fullscreenDialog: true,
-          builder: (_) => ModalTestPage(module: quizModule, reviewMode: review),
-        ),
-      ).then((_) {
-        _loadQuizzes();
-      });
+      Navigator.of(context)
+          .push(
+            MaterialPageRoute(
+              fullscreenDialog: true,
+              builder: (_) =>
+                  ModalTestPage(module: quizModule, reviewMode: review),
+            ),
+          )
+          .then((_) {
+            _loadQuizzes();
+          });
     } on ApiException catch (e) {
       if (!mounted) return;
       Navigator.of(context).pop();
 
       ScaffoldMessenger.of(context).showSnackBar(
-        SnackBar(
-          content: Text(e.message),
-          backgroundColor: AppColors.rose500,
-        ),
+        SnackBar(content: Text(e.message), backgroundColor: AppColors.rose500),
       );
     }
   }
 
   @override
   Widget build(BuildContext context) {
+    final scheme = Theme.of(context).colorScheme;
+    final visibleQuizzes = filterQuizzesByGuru(_quizList, _selectedGuruId);
+
     return MainScaffold(
       currentIndex: 1,
       headerSubtitle: 'Kuis',
-      body: _isLoading
-          ? const Center(child: CircularProgressIndicator())
-          : _errorMessage != null
-              ? Center(
-                  child: Padding(
-                    padding: const EdgeInsets.all(24),
-                    child: Column(
-                      mainAxisAlignment: MainAxisAlignment.center,
-                      children: [
-                        const Icon(Icons.error_outline, size: 48, color: AppColors.rose500),
-                        const SizedBox(height: 16),
-                        Text(
-                          _errorMessage!,
-                          textAlign: TextAlign.center,
-                          style: const TextStyle(color: AppColors.slate600),
-                        ),
-                        const SizedBox(height: 16),
-                        ElevatedButton(
-                          onPressed: _loadQuizzes,
-                          child: const Text('Coba Lagi'),
-                        ),
-                      ],
-                    ),
-                  ),
-                )
-              : RefreshIndicator(
-                  onRefresh: () async {
-                    await _summaryKey.currentState?.fetchRekap();
-                    await _loadQuizzes();
-                  },
-                  child: ListView(
-                    padding: const EdgeInsets.fromLTRB(16, 16, 16, 24),
-                    children: [
-                      QuizSummaryCard(key: _summaryKey),
-                      const SizedBox(height: 20),
-                      Row(
-                        mainAxisAlignment: MainAxisAlignment.spaceBetween,
+      onRefresh: _loadQuizzes,
+      body: ListView(
+        physics: const AlwaysScrollableScrollPhysics(),
+        padding: const EdgeInsets.fromLTRB(16, 16, 16, 24),
+        children: _isLoading
+            ? const [
+                SizedBox(
+                  height: 320,
+                  child: Center(child: CircularProgressIndicator()),
+                ),
+              ]
+            : _errorMessage != null
+            ? [
+                SizedBox(
+                  height: 320,
+                  child: Center(
+                    child: Padding(
+                      padding: const EdgeInsets.all(24),
+                      child: Column(
+                        mainAxisAlignment: MainAxisAlignment.center,
                         children: [
-                          Row(
-                            children: [
-                              const Text('Evaluasi Berjalan',
-                                  style: TextStyle(fontSize: 16, fontWeight: FontWeight.w800, color: Color(0xFF0F172A))),
-                              const SizedBox(width: 8),
-                              Container(
-                                padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 2),
-                                decoration: BoxDecoration(
-                                    color: const Color(0xFFF1F5F9), borderRadius: BorderRadius.circular(999)),
-                                child: Text('${_quizList.length} KUIS AKTIF',
-                                    style: const TextStyle(fontSize: 10, fontWeight: FontWeight.w700, color: Color(0xFF475569))),
-                              ),
-                            ],
+                          Icon(
+                            Icons.error_outline,
+                            size: 48,
+                            color: scheme.error,
+                          ),
+                          const SizedBox(height: 16),
+                          Text(
+                            _errorMessage!,
+                            textAlign: TextAlign.center,
+                            style: TextStyle(color: scheme.onSurfaceVariant),
+                          ),
+                          const SizedBox(height: 16),
+                          ElevatedButton(
+                            onPressed: _loadQuizzes,
+                            child: const Text('Coba Lagi'),
                           ),
                         ],
                       ),
-                      const SizedBox(height: 12),
-                      if (_quizList.isEmpty)
-                        const Center(
-                          child: Padding(
-                            padding: EdgeInsets.all(32),
-                            child: Text(
-                              'Belum ada kuis yang dipublish oleh guru.',
-                              style: TextStyle(color: AppColors.slate500),
-                            ),
-                          ),
-                        )
-                      else
-                        ..._quizList.asMap().entries.map(
-                          (entry) => Padding(
-                            padding: const EdgeInsets.only(bottom: 14),
-                            child: _buildQuizCard(entry.value, entry.key),
-                          ),
-                        ),
-                      const QuizTipsCard(),
-                    ],
+                    ),
                   ),
                 ),
+              ]
+            : [
+                QuizSummaryCard(
+                  key: _summaryKey,
+                  onGuruChanged: (guruId) {
+                    setState(() => _selectedGuruId = guruId);
+                  },
+                ),
+                const SizedBox(height: 20),
+                Row(
+                  mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                  children: [
+                    Row(
+                      children: [
+                        Text(
+                          'Evaluasi Berjalan',
+                          style: TextStyle(
+                            fontSize: 16,
+                            fontWeight: FontWeight.w800,
+                            color: scheme.onSurface,
+                          ),
+                        ),
+                        const SizedBox(width: 8),
+                        Container(
+                          padding: const EdgeInsets.symmetric(
+                            horizontal: 8,
+                            vertical: 2,
+                          ),
+                          decoration: BoxDecoration(
+                            color: scheme.surfaceContainerHigh,
+                            borderRadius: BorderRadius.circular(999),
+                          ),
+                          child: Text(
+                            '${visibleQuizzes.length} KUIS AKTIF',
+                            style: TextStyle(
+                              fontSize: 10,
+                              fontWeight: FontWeight.w700,
+                              color: scheme.onSurfaceVariant,
+                            ),
+                          ),
+                        ),
+                      ],
+                    ),
+                  ],
+                ),
+                const SizedBox(height: 12),
+                if (visibleQuizzes.isEmpty)
+                  Center(
+                    child: Padding(
+                      padding: const EdgeInsets.all(32),
+                      child: Text(
+                        _selectedGuruId == null
+                            ? 'Belum ada kuis yang dipublish oleh guru.'
+                            : 'Guru ini belum memiliki kuis yang dipublish.',
+                        style: TextStyle(color: scheme.onSurfaceVariant),
+                      ),
+                    ),
+                  )
+                else
+                  ...visibleQuizzes.asMap().entries.map(
+                    (entry) => Padding(
+                      padding: const EdgeInsets.only(bottom: 14),
+                      child: _buildQuizCard(entry.value, entry.key),
+                    ),
+                  ),
+                const QuizTipsCard(),
+              ],
+      ),
     );
   }
 
   Widget _buildQuizCard(PublishedQuiz quiz, int index) {
     // Topik label — tambahkan info percobaan jika sudah pernah dikerjakan
-    String topicLabel = quiz.guruName != null ? 'Guru: ${quiz.guruName}' : quiz.kategori;
+    String topicLabel = quiz.guruName != null
+        ? 'Guru: ${quiz.guruName}'
+        : quiz.kategori;
     if (quiz.totalPercobaan > 0) {
       topicLabel += ' • Percobaan ke-${quiz.totalPercobaan + 1}';
     }
@@ -251,9 +331,12 @@ class _TestPageState extends State<TestPage> {
       idKuis: quiz.idKuis,
       title: quiz.namaKuis,
       category: quiz.kategori,
-      accentColor: AppColors.primaryBlue,
-      // Kuis yang sudah selesai tetap bisa dikerjakan ulang (newChallenge agar tombol Mulai aktif)
-      status: quiz.isCompleted ? QuizStatus.completed : QuizStatus.newChallenge,
+      accentColor: Theme.of(context).colorScheme.primary,
+      status: !quiz.hasAttempt
+          ? QuizStatus.newChallenge
+          : quiz.isCompleted
+          ? QuizStatus.completed
+          : QuizStatus.needsImprovement,
       score: quiz.score,
       totalQuestions: quiz.totalSoal,
       estimatedMinutes: quiz.estimasiMenit,

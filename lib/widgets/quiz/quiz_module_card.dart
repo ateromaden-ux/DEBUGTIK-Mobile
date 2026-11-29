@@ -38,6 +38,21 @@ class QuizModuleCard extends StatelessWidget {
     final isCompleted = module.status == QuizStatus.completed;
     final isImprovement = module.status == QuizStatus.needsImprovement;
     final isNew = module.status == QuizStatus.newChallenge;
+    final statusColor = isCompleted
+        ? const Color(0xFF047857)
+        : isImprovement
+            ? const Color(0xFFB45309)
+            : const Color(0xFFB91C1C);
+    final statusBackground = isCompleted
+        ? const Color(0xFFECFDF5)
+        : isImprovement
+            ? const Color(0xFFFFFBEB)
+            : const Color(0xFFFEF2F2);
+    final statusBorder = isCompleted
+        ? const Color(0xFFA7F3D0)
+        : isImprovement
+            ? const Color(0xFFFDE68A)
+            : const Color(0xFFFECACA);
 
     final codeLabel = module.idKuis.isNotEmpty
         ? module.idKuis
@@ -50,7 +65,11 @@ class QuizModuleCard extends StatelessWidget {
         border: Border.all(
           color: isCompleted
               ? const Color(0xFFA7F3D0)
-              : (Theme.of(context).brightness == Brightness.dark ? const Color(0xFF334155) : theme.borderColor),
+              : isNew
+                  ? statusBorder
+                  : (Theme.of(context).brightness == Brightness.dark
+                      ? const Color(0xFF334155)
+                      : theme.borderColor),
           width: 1.2,
         ),
         boxShadow: [
@@ -247,12 +266,16 @@ class QuizModuleCard extends StatelessWidget {
                         decoration: BoxDecoration(
                           color: isCompleted
                               ? const Color(0xFFECFDF5)
-                              : theme.lightBg,
+                              : isNew
+                                  ? statusBackground
+                                  : theme.lightBg,
                           borderRadius: BorderRadius.circular(12),
                           border: Border.all(
                             color: isCompleted
                                 ? const Color(0xFFA7F3D0)
-                                : theme.borderColor,
+                                : isNew
+                                    ? statusBorder
+                                    : theme.borderColor,
                             width: 1,
                           ),
                         ),
@@ -280,6 +303,27 @@ class QuizModuleCard extends StatelessWidget {
                                   ),
                                 ],
                               )
+                              : isNew
+                                  ? Row(
+                                      children: [
+                                        const Icon(
+                                          Icons.error_outline_rounded,
+                                          size: 16,
+                                          color: Color(0xFFB91C1C),
+                                        ),
+                                        const SizedBox(width: 8),
+                                        const Expanded(
+                                          child: Text(
+                                            'Belum dikerjakan. Mulai kuis untuk mendapatkan nilai.',
+                                            style: TextStyle(
+                                              fontSize: 12,
+                                              fontWeight: FontWeight.w600,
+                                              color: Color(0xFFB91C1C),
+                                            ),
+                                          ),
+                                        ),
+                                      ],
+                                    )
                             : Column(
                                 crossAxisAlignment: CrossAxisAlignment.start,
                                 children: [
@@ -345,19 +389,9 @@ class QuizModuleCard extends StatelessWidget {
                               vertical: 4,
                             ),
                             decoration: BoxDecoration(
-                              color: isCompleted
-                                  ? const Color(0xFFECFDF5)
-                                  : (isImprovement
-                                      ? const Color(0xFFFFFBEB)
-                                      : const Color(0xFFF0F9FF)),
+                              color: statusBackground,
                               borderRadius: BorderRadius.circular(20),
-                              border: Border.all(
-                                color: isCompleted
-                                    ? const Color(0xFFA7F3D0)
-                                    : (isImprovement
-                                        ? const Color(0xFFFDE68A)
-                                        : const Color(0xFFBAE6FD)),
-                              ),
+                              border: Border.all(color: statusBorder),
                             ),
                             child: Row(
                               mainAxisSize: MainAxisSize.min,
@@ -366,11 +400,7 @@ class QuizModuleCard extends StatelessWidget {
                                   width: 6,
                                   height: 6,
                                   decoration: BoxDecoration(
-                                    color: isCompleted
-                                        ? const Color(0xFF10B981)
-                                        : (isImprovement
-                                            ? const Color(0xFFF59E0B)
-                                            : theme.primary),
+                                    color: statusColor,
                                     shape: BoxShape.circle,
                                   ),
                                 ),
@@ -380,15 +410,11 @@ class QuizModuleCard extends StatelessWidget {
                                       ? 'Lulus'
                                       : (isImprovement
                                           ? 'Perlu Perbaikan'
-                                          : 'Siap Dikerjakan'),
+                                          : 'Belum dikerjakan'),
                                   style: TextStyle(
                                     fontSize: 11.5,
                                     fontWeight: FontWeight.w600,
-                                    color: isCompleted
-                                        ? const Color(0xFF047857)
-                                        : (isImprovement
-                                            ? const Color(0xFFB45309)
-                                            : theme.primary),
+                                    color: statusColor,
                                   ),
                                 ),
                               ],

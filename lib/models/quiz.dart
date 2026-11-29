@@ -19,11 +19,20 @@ class QuizQuestion {
   final List<CodeLine>? codeSnippet;
   final String? codeFilename;
 
+  final String type;
+  final List<String> questionImages;
   final List<String> options;
+  final List<String?> optionImages;
   final int correctIndex;
+  final List<int> correctIndices;
   final String explanation;
   final int poin;
   final int? waktu; // detik per soal
+  bool get isEssay => type == 'essay';
+  bool get isMultipleAnswer => type == 'multiple_answer';
+  List<int> get answerIndices => isMultipleAnswer && correctIndices.isNotEmpty
+      ? correctIndices
+      : [correctIndex];
 
   bool get hasExplanation =>
       explanation.trim().isNotEmpty &&
@@ -34,8 +43,12 @@ class QuizQuestion {
     required this.prompt,
     this.codeSnippet,
     this.codeFilename,
+    this.type = 'pilihan_ganda',
+    this.questionImages = const [],
     required this.options,
+    this.optionImages = const [],
     required this.correctIndex,
+    this.correctIndices = const [],
     required this.explanation,
     required this.poin,
     this.waktu,
@@ -46,12 +59,18 @@ class QuizQuestion {
     // API mengirim: opsi: [{ teks: "...", penjelasan: "..." }, ...]
     final rawOpsi = json['opsi'] as List<dynamic>? ?? [];
     final opsiList = <String>[];
-    String explanation = (json['penjelasan'] ?? json['explanation'] ?? '').toString().trim();
+    final gambarOpsiList = <String?>[];
+    final rawGambarPertanyaan =
+        json['gambar_pertanyaan'] as List<dynamic>? ?? [];
+    String explanation = (json['penjelasan'] ?? json['explanation'] ?? '')
+        .toString()
+        .trim();
     if (explanation.toLowerCase() == 'null') explanation = '';
 
     for (final o in rawOpsi) {
       if (o is Map) {
         opsiList.add(o['teks']?.toString() ?? '');
+        gambarOpsiList.add(o['gambar']?.toString());
         if (explanation.isEmpty && o['penjelasan'] != null) {
           final p = o['penjelasan'].toString().trim();
           if (p.isNotEmpty && p.toLowerCase() != 'null') {
@@ -60,19 +79,31 @@ class QuizQuestion {
         }
       } else {
         opsiList.add(o.toString());
+        gambarOpsiList.add(null);
       }
     }
 
-    final correctIdx = json['correct_index'] ?? 0;
+    final correctIdx = (json['correct_index'] as num?)?.toInt() ?? 0;
+    final correctIndices =
+        (json['correct_indices'] as List<dynamic>?)
+            ?.map((index) => (index as num).toInt())
+            .toList() ??
+        [];
 
     return QuizQuestion(
       id: json['id'] ?? 0,
       prompt: json['pertanyaan'] ?? json['prompt'] ?? '',
+      type: json['tipe']?.toString() ?? 'pilihan_ganda',
+      questionImages: rawGambarPertanyaan
+          .map((image) => image.toString())
+          .toList(),
       options: opsiList,
+      optionImages: gambarOpsiList,
       correctIndex: correctIdx,
+      correctIndices: correctIndices,
       explanation: explanation,
       poin: json['poin'] ?? 1,
-      waktu: json['waktu'],
+      waktu: (json['waktu'] as num?)?.toInt(),
     );
   }
 }
@@ -124,7 +155,8 @@ class QuizModule {
     required String? category,
     required Color accentColor,
   }) {
-    final soalList = (json['soal'] as List<dynamic>?)
+    final soalList =
+        (json['soal'] as List<dynamic>?)
             ?.map((s) => QuizQuestion.fromJson(s as Map<String, dynamic>))
             .toList() ??
         [];
@@ -142,7 +174,10 @@ class QuizModule {
       score: null,
       correctCount: null,
       totalQuestions: totalQuestions,
-      estimatedMinutes: (totalQuestions * 2).clamp(15, 120), // estimate 2 min per soal
+      estimatedMinutes: (totalQuestions * 2).clamp(
+        15,
+        120,
+      ), // estimate 2 min per soal
       kkmPercent: kkm,
       topicLabel: 'Materi Pembelajaran',
       topicChips: const [],

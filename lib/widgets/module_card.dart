@@ -86,7 +86,7 @@ const List<ModuleCardTheme> kCardThemes = [
 /// - Info kategori materi tanpa waktu
 /// - Progres hanya ditampilkan jika > 0% (tidak ada 0% selesai)
 /// - Tanpa teks "soal" atau "tanggungan" (karena modul adalah materi bacaan/dokumen)
-/// - Footer dengan status level / selesai dan tombol "Buka →"
+/// - Footer dengan status belajar dan tombol "Buka →"
 class ModuleCard extends StatelessWidget {
   final LearningModule module;
   final int? index;
@@ -374,7 +374,7 @@ class ModuleCard extends StatelessWidget {
                                         ],
                                       ),
                                       Text(
-                                        module.level,
+                                        module.duration,
                                         style: TextStyle(
                                           fontSize: 10.5,
                                           fontWeight: FontWeight.w600,
@@ -406,7 +406,7 @@ class ModuleCard extends StatelessWidget {
                       Row(
                         mainAxisAlignment: MainAxisAlignment.spaceBetween,
                         children: [
-                          // Pill Status (Selesai / Sedang Dipelajari / Level)
+                          // Pill status belajar.
                           Container(
                             padding: const EdgeInsets.symmetric(
                               horizontal: 10,
@@ -448,7 +448,7 @@ class ModuleCard extends StatelessWidget {
                                       ? 'Selesai'
                                       : (hasProgress
                                           ? 'Sedang Dipelajari'
-                                          : module.level),
+                                          : 'Belum dimulai'),
                                   style: TextStyle(
                                     fontSize: 11.5,
                                     fontWeight: FontWeight.w600,

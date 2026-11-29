@@ -1,18 +1,13 @@
 import 'dart:async';
+
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 
 import '../services/api_service.dart';
 import '../services/auth_service.dart';
-import '../theme/app_colors.dart';
 import '../widgets/auth_header.dart';
 
-enum _ResetStep {
-  inputEmail,
-  inputOtp,
-  inputNewPassword,
-  success,
-}
+enum _ResetStep { inputEmail, inputOtp, inputNewPassword, success }
 
 class ForgotPasswordPage extends StatefulWidget {
   const ForgotPasswordPage({super.key});
@@ -27,7 +22,8 @@ class _ForgotPasswordPageState extends State<ForgotPasswordPage> {
   final TextEditingController _emailController = TextEditingController();
   final TextEditingController _otpController = TextEditingController();
   final TextEditingController _newPasswordController = TextEditingController();
-  final TextEditingController _confirmPasswordController = TextEditingController();
+  final TextEditingController _confirmPasswordController =
+      TextEditingController();
 
   bool _isLoading = false;
   String? _errorMessage;
@@ -89,7 +85,8 @@ class _ForgotPasswordPageState extends State<ForgotPasswordPage> {
       final res = await AuthService.requestPasswordResetOtp(email);
       if (!mounted) return;
 
-      final msg = res['message'] as String? ?? 'Kode OTP telah dikirim ke email Anda.';
+      final msg =
+          res['message'] as String? ?? 'Kode OTP telah dikirim ke email Anda.';
 
       setState(() {
         _isLoading = false;
@@ -102,7 +99,7 @@ class _ForgotPasswordPageState extends State<ForgotPasswordPage> {
       ScaffoldMessenger.of(context).showSnackBar(
         SnackBar(
           content: Text(msg),
-          backgroundColor: AppColors.emerald700,
+          backgroundColor: Theme.of(context).colorScheme.tertiary,
           duration: const Duration(seconds: 4),
         ),
       );
@@ -138,13 +135,18 @@ class _ForgotPasswordPageState extends State<ForgotPasswordPage> {
     });
 
     try {
-      final res = await AuthService.verifyPasswordResetOtp(email: email, otp: otp);
+      final res = await AuthService.verifyPasswordResetOtp(
+        email: email,
+        otp: otp,
+      );
       if (!mounted) return;
 
       setState(() {
         _isLoading = false;
         _currentStep = _ResetStep.inputNewPassword;
-        _successMessage = res['message'] as String? ?? 'Kode OTP valid. Buat kata sandi baru Anda.';
+        _successMessage =
+            res['message'] as String? ??
+            'Kode OTP valid. Buat kata sandi baru Anda.';
       });
     } on ApiException catch (e) {
       if (!mounted) return;
@@ -195,7 +197,8 @@ class _ForgotPasswordPageState extends State<ForgotPasswordPage> {
       setState(() {
         _isLoading = false;
         _currentStep = _ResetStep.success;
-        _successMessage = res['message'] as String? ?? 'Kata sandi berhasil diperbarui!';
+        _successMessage =
+            res['message'] as String? ?? 'Kata sandi berhasil diperbarui!';
       });
     } on ApiException catch (e) {
       if (!mounted) return;
@@ -214,13 +217,12 @@ class _ForgotPasswordPageState extends State<ForgotPasswordPage> {
 
   @override
   Widget build(BuildContext context) {
+    final scheme = Theme.of(context).colorScheme;
     return Scaffold(
-      backgroundColor: AppColors.backgroundColor,
+      backgroundColor: scheme.surfaceContainerLowest,
       body: Stack(
         children: [
-          const Positioned.fill(
-            child: LightBackgroundBubbles(),
-          ),
+          const Positioned.fill(child: LightBackgroundBubbles()),
           SingleChildScrollView(
             child: Column(
               children: [
@@ -236,12 +238,12 @@ class _ForgotPasswordPageState extends State<ForgotPasswordPage> {
                           crossAxisAlignment: CrossAxisAlignment.stretch,
                           children: [
                             Card(
-                              elevation: 4,
-                              shadowColor: Colors.black12,
+                              elevation: 1,
+                              shadowColor: scheme.shadow.withValues(alpha: 0.1),
                               shape: RoundedRectangleBorder(
                                 borderRadius: BorderRadius.circular(20),
                               ),
-                              color: Colors.white,
+                              color: scheme.surfaceContainerLow,
                               child: Padding(
                                 padding: const EdgeInsets.all(24.0),
                                 child: AnimatedSwitcher(
@@ -255,10 +257,10 @@ class _ForgotPasswordPageState extends State<ForgotPasswordPage> {
                               Center(
                                 child: TextButton(
                                   onPressed: () => Navigator.pop(context),
-                                  child: const Text(
+                                  child: Text(
                                     'Kembali ke Halaman Masuk',
                                     style: TextStyle(
-                                      color: AppColors.primaryBlue,
+                                      color: scheme.primary,
                                       fontWeight: FontWeight.bold,
                                       fontSize: 14,
                                     ),
@@ -298,20 +300,20 @@ class _ForgotPasswordPageState extends State<ForgotPasswordPage> {
       key: const ValueKey('step_email'),
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
-        const Text(
+        Text(
           'Lupa Kata Sandi?',
           style: TextStyle(
             fontSize: 22,
             fontWeight: FontWeight.bold,
-            color: AppColors.headingColor,
+            color: Theme.of(context).colorScheme.onSurface,
           ),
         ),
         const SizedBox(height: 8),
-        const Text(
+        Text(
           'Masukkan alamat email Anda untuk menerima kode verifikasi OTP.',
           style: TextStyle(
             fontSize: 13.5,
-            color: AppColors.subtitleColor,
+            color: Theme.of(context).colorScheme.onSurfaceVariant,
             height: 1.4,
           ),
         ),
@@ -325,12 +327,12 @@ class _ForgotPasswordPageState extends State<ForgotPasswordPage> {
           const SizedBox(height: 16),
         ],
 
-        const Text(
+        Text(
           'Email Siswa',
           style: TextStyle(
             fontSize: 13.5,
             fontWeight: FontWeight.w600,
-            color: AppColors.headingColor,
+            color: Theme.of(context).colorScheme.onSurface,
           ),
         ),
         const SizedBox(height: 8),
@@ -352,17 +354,23 @@ class _ForgotPasswordPageState extends State<ForgotPasswordPage> {
             onPressed: _isLoading ? null : _handleRequestOtp,
             style: _primaryButtonStyle(),
             child: _isLoading
-                ? const SizedBox(
+                ? SizedBox(
                     width: 22,
                     height: 22,
-                    child: CircularProgressIndicator(color: Colors.white, strokeWidth: 2.5),
+                    child: CircularProgressIndicator(
+                      color: Theme.of(context).colorScheme.onPrimary,
+                      strokeWidth: 2.5,
+                    ),
                   )
                 : const Row(
                     mainAxisAlignment: MainAxisAlignment.center,
                     children: [
                       Text(
                         'Kirim Kode OTP',
-                        style: TextStyle(fontSize: 15, fontWeight: FontWeight.bold),
+                        style: TextStyle(
+                          fontSize: 15,
+                          fontWeight: FontWeight.bold,
+                        ),
                       ),
                       SizedBox(width: 8),
                       Icon(Icons.arrow_forward_rounded, size: 18),
@@ -377,6 +385,7 @@ class _ForgotPasswordPageState extends State<ForgotPasswordPage> {
   // ──────────────── VIEW STEP 2: INPUT OTP ────────────────────────────
   Widget _buildOtpStep() {
     final email = _emailController.text.trim();
+    final scheme = Theme.of(context).colorScheme;
 
     return Column(
       key: const ValueKey('step_otp'),
@@ -387,19 +396,23 @@ class _ForgotPasswordPageState extends State<ForgotPasswordPage> {
             Container(
               padding: const EdgeInsets.all(8),
               decoration: BoxDecoration(
-                color: const Color(0xFFF0F9FF),
+                color: scheme.secondaryContainer,
                 borderRadius: BorderRadius.circular(10),
               ),
-              child: const Icon(Icons.mark_email_read_outlined, color: AppColors.primaryBlue, size: 22),
+              child: Icon(
+                Icons.mark_email_read_outlined,
+                color: scheme.primary,
+                size: 22,
+              ),
             ),
             const SizedBox(width: 10),
-            const Expanded(
+            Expanded(
               child: Text(
                 'Masukkan Kode OTP',
                 style: TextStyle(
                   fontSize: 20,
                   fontWeight: FontWeight.bold,
-                  color: AppColors.headingColor,
+                  color: scheme.onSurface,
                 ),
               ),
             ),
@@ -408,12 +421,21 @@ class _ForgotPasswordPageState extends State<ForgotPasswordPage> {
         const SizedBox(height: 12),
         RichText(
           text: TextSpan(
-            style: const TextStyle(fontSize: 13.5, color: AppColors.subtitleColor, height: 1.4),
+            style: TextStyle(
+              fontSize: 13.5,
+              color: scheme.onSurfaceVariant,
+              height: 1.4,
+            ),
             children: [
-              const TextSpan(text: 'Kode verifikasi 6 digit telah dikirimkan ke email:\n'),
+              const TextSpan(
+                text: 'Kode verifikasi 6 digit telah dikirimkan ke email:\n',
+              ),
               TextSpan(
                 text: email,
-                style: const TextStyle(fontWeight: FontWeight.bold, color: Color(0xFF0F172A)),
+                style: TextStyle(
+                  fontWeight: FontWeight.bold,
+                  color: scheme.onSurface,
+                ),
               ),
             ],
           ),
@@ -428,12 +450,12 @@ class _ForgotPasswordPageState extends State<ForgotPasswordPage> {
           const SizedBox(height: 16),
         ],
 
-        const Text(
+        Text(
           'Kode OTP (6 Digit)',
           style: TextStyle(
             fontSize: 13.5,
             fontWeight: FontWeight.w600,
-            color: AppColors.headingColor,
+            color: scheme.onSurface,
           ),
         ),
         const SizedBox(height: 8),
@@ -443,35 +465,35 @@ class _ForgotPasswordPageState extends State<ForgotPasswordPage> {
           textAlign: TextAlign.center,
           maxLength: 6,
           inputFormatters: [FilteringTextInputFormatter.digitsOnly],
-          style: const TextStyle(
+          style: TextStyle(
             fontSize: 26,
             fontWeight: FontWeight.w800,
             letterSpacing: 10,
-            color: AppColors.primaryBlue,
+            color: scheme.primary,
             fontFamily: 'monospace',
           ),
           decoration: InputDecoration(
             counterText: '',
             hintText: '••••••',
-            hintStyle: const TextStyle(
+            hintStyle: TextStyle(
               letterSpacing: 8,
-              color: AppColors.slate300,
+              color: scheme.outline,
               fontSize: 24,
             ),
             filled: true,
-            fillColor: const Color(0xFFF8FAFC),
+            fillColor: scheme.surfaceContainerHigh,
             contentPadding: const EdgeInsets.symmetric(vertical: 14),
             border: OutlineInputBorder(
               borderRadius: BorderRadius.circular(12),
-              borderSide: const BorderSide(color: Color(0xFFCBD5E1)),
+              borderSide: BorderSide(color: scheme.outlineVariant),
             ),
             enabledBorder: OutlineInputBorder(
               borderRadius: BorderRadius.circular(12),
-              borderSide: const BorderSide(color: Color(0xFFCBD5E1)),
+              borderSide: BorderSide(color: scheme.outlineVariant),
             ),
             focusedBorder: OutlineInputBorder(
               borderRadius: BorderRadius.circular(12),
-              borderSide: const BorderSide(color: AppColors.primaryBlue, width: 2),
+              borderSide: BorderSide(color: scheme.primary, width: 2),
             ),
           ),
         ),
@@ -489,28 +511,38 @@ class _ForgotPasswordPageState extends State<ForgotPasswordPage> {
                   _currentStep = _ResetStep.inputEmail;
                 });
               },
-              icon: const Icon(Icons.edit_outlined, size: 16, color: AppColors.slate600),
-              label: const Text(
+              icon: Icon(
+                Icons.edit_outlined,
+                size: 16,
+                color: scheme.onSurfaceVariant,
+              ),
+              label: Text(
                 'Ubah Email',
-                style: TextStyle(fontSize: 12.5, color: AppColors.slate600),
+                style: TextStyle(
+                  fontSize: 12.5,
+                  color: scheme.onSurfaceVariant,
+                ),
               ),
               style: TextButton.styleFrom(padding: EdgeInsets.zero),
             ),
             if (_resendSeconds > 0)
               Text(
                 'Kirim ulang ($_resendSeconds s)',
-                style: const TextStyle(fontSize: 12.5, color: AppColors.subtitleColor),
+                style: TextStyle(
+                  fontSize: 12.5,
+                  color: scheme.onSurfaceVariant,
+                ),
               )
             else
               TextButton(
                 onPressed: _isLoading ? null : _handleRequestOtp,
                 style: TextButton.styleFrom(padding: EdgeInsets.zero),
-                child: const Text(
+                child: Text(
                   'Kirim Ulang Kode',
                   style: TextStyle(
                     fontSize: 12.5,
                     fontWeight: FontWeight.bold,
-                    color: AppColors.primaryBlue,
+                    color: scheme.primary,
                   ),
                 ),
               ),
@@ -525,10 +557,13 @@ class _ForgotPasswordPageState extends State<ForgotPasswordPage> {
             onPressed: _isLoading ? null : _handleVerifyOtp,
             style: _primaryButtonStyle(),
             child: _isLoading
-                ? const SizedBox(
+                ? SizedBox(
                     width: 22,
                     height: 22,
-                    child: CircularProgressIndicator(color: Colors.white, strokeWidth: 2.5),
+                    child: CircularProgressIndicator(
+                      color: Theme.of(context).colorScheme.onPrimary,
+                      strokeWidth: 2.5,
+                    ),
                   )
                 : const Text(
                     'Verifikasi Kode',
@@ -542,24 +577,25 @@ class _ForgotPasswordPageState extends State<ForgotPasswordPage> {
 
   // ──────────────── VIEW STEP 3: BUAT PASSWORD BARU ───────────────────
   Widget _buildNewPasswordStep() {
+    final scheme = Theme.of(context).colorScheme;
     return Column(
       key: const ValueKey('step_new_password'),
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
-        const Text(
+        Text(
           'Buat Kata Sandi Baru',
           style: TextStyle(
             fontSize: 22,
             fontWeight: FontWeight.bold,
-            color: AppColors.headingColor,
+            color: scheme.onSurface,
           ),
         ),
         const SizedBox(height: 8),
-        const Text(
+        Text(
           'Masukkan kata sandi baru untuk akun Anda (minimal 8 karakter).',
           style: TextStyle(
             fontSize: 13.5,
-            color: AppColors.subtitleColor,
+            color: scheme.onSurfaceVariant,
             height: 1.4,
           ),
         ),
@@ -573,12 +609,12 @@ class _ForgotPasswordPageState extends State<ForgotPasswordPage> {
           const SizedBox(height: 16),
         ],
 
-        const Text(
+        Text(
           'Kata Sandi Baru',
           style: TextStyle(
             fontSize: 13.5,
             fontWeight: FontWeight.w600,
-            color: AppColors.headingColor,
+            color: scheme.onSurface,
           ),
         ),
         const SizedBox(height: 8),
@@ -590,22 +626,25 @@ class _ForgotPasswordPageState extends State<ForgotPasswordPage> {
             icon: Icons.lock_outline,
             suffixIcon: IconButton(
               icon: Icon(
-                _obscureNewPass ? Icons.visibility_off_outlined : Icons.visibility_outlined,
-                color: AppColors.subtitleColor,
+                _obscureNewPass
+                    ? Icons.visibility_off_outlined
+                    : Icons.visibility_outlined,
+                color: scheme.onSurfaceVariant,
                 size: 20,
               ),
-              onPressed: () => setState(() => _obscureNewPass = !_obscureNewPass),
+              onPressed: () =>
+                  setState(() => _obscureNewPass = !_obscureNewPass),
             ),
           ),
         ),
         const SizedBox(height: 16),
 
-        const Text(
+        Text(
           'Ulangi Kata Sandi Baru',
           style: TextStyle(
             fontSize: 13.5,
             fontWeight: FontWeight.w600,
-            color: AppColors.headingColor,
+            color: scheme.onSurface,
           ),
         ),
         const SizedBox(height: 8),
@@ -617,11 +656,14 @@ class _ForgotPasswordPageState extends State<ForgotPasswordPage> {
             icon: Icons.lock_outline,
             suffixIcon: IconButton(
               icon: Icon(
-                _obscureConfirmPass ? Icons.visibility_off_outlined : Icons.visibility_outlined,
-                color: AppColors.subtitleColor,
+                _obscureConfirmPass
+                    ? Icons.visibility_off_outlined
+                    : Icons.visibility_outlined,
+                color: scheme.onSurfaceVariant,
                 size: 20,
               ),
-              onPressed: () => setState(() => _obscureConfirmPass = !_obscureConfirmPass),
+              onPressed: () =>
+                  setState(() => _obscureConfirmPass = !_obscureConfirmPass),
             ),
           ),
         ),
@@ -634,10 +676,13 @@ class _ForgotPasswordPageState extends State<ForgotPasswordPage> {
             onPressed: _isLoading ? null : _handleResetPassword,
             style: _primaryButtonStyle(),
             child: _isLoading
-                ? const SizedBox(
+                ? SizedBox(
                     width: 22,
                     height: 22,
-                    child: CircularProgressIndicator(color: Colors.white, strokeWidth: 2.5),
+                    child: CircularProgressIndicator(
+                      color: scheme.onPrimary,
+                      strokeWidth: 2.5,
+                    ),
                   )
                 : const Text(
                     'Simpan Kata Sandi Baru',
@@ -651,6 +696,7 @@ class _ForgotPasswordPageState extends State<ForgotPasswordPage> {
 
   // ──────────────── VIEW STEP 4: SUKSES ───────────────────────────────
   Widget _buildSuccessStep() {
+    final scheme = Theme.of(context).colorScheme;
     return Column(
       key: const ValueKey('step_success'),
       children: [
@@ -659,31 +705,38 @@ class _ForgotPasswordPageState extends State<ForgotPasswordPage> {
           width: 72,
           height: 72,
           decoration: BoxDecoration(
-            color: const Color(0xFFECFDF5),
+            color: scheme.tertiaryContainer,
             shape: BoxShape.circle,
-            border: Border.all(color: const Color(0xFFA7F3D0), width: 2),
+            border: Border.all(
+              color: scheme.tertiary.withValues(alpha: 0.35),
+              width: 2,
+            ),
           ),
-          child: const Center(
-            child: Icon(Icons.check_circle_rounded, color: Color(0xFF059669), size: 44),
+          child: Center(
+            child: Icon(
+              Icons.check_circle_rounded,
+              color: scheme.tertiary,
+              size: 44,
+            ),
           ),
         ),
         const SizedBox(height: 20),
-        const Text(
+        Text(
           'Kata Sandi Berhasil Diperbarui!',
           textAlign: TextAlign.center,
           style: TextStyle(
             fontSize: 20,
             fontWeight: FontWeight.bold,
-            color: Color(0xFF0F172A),
+            color: scheme.onSurface,
           ),
         ),
         const SizedBox(height: 10),
-        const Text(
+        Text(
           'Kata sandi akun Anda telah diperbarui. Silakan kembali ke halaman masuk untuk login dengan kata sandi baru.',
           textAlign: TextAlign.center,
           style: TextStyle(
             fontSize: 13.5,
-            color: AppColors.subtitleColor,
+            color: scheme.onSurfaceVariant,
             height: 1.5,
           ),
         ),
@@ -706,25 +759,26 @@ class _ForgotPasswordPageState extends State<ForgotPasswordPage> {
 
   // ──────────────── HELPERS ──────────────────────────────────────────
   Widget _buildErrorBanner(String message) {
+    final scheme = Theme.of(context).colorScheme;
     return Container(
       width: double.infinity,
       padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
       decoration: BoxDecoration(
-        color: const Color(0xFFFEF2F2),
+        color: scheme.errorContainer,
         borderRadius: BorderRadius.circular(10),
-        border: Border.all(color: const Color(0xFFFECACA)),
+        border: Border.all(color: scheme.error.withValues(alpha: 0.35)),
       ),
       child: Row(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          const Icon(Icons.error_outline_rounded, color: AppColors.rose500, size: 18),
+          Icon(Icons.error_outline_rounded, color: scheme.error, size: 18),
           const SizedBox(width: 8),
           Expanded(
             child: Text(
               message,
-              style: const TextStyle(
+              style: TextStyle(
                 fontSize: 13,
-                color: Color(0xFF991B1B),
+                color: scheme.onErrorContainer,
                 fontWeight: FontWeight.w500,
               ),
             ),
@@ -735,25 +789,30 @@ class _ForgotPasswordPageState extends State<ForgotPasswordPage> {
   }
 
   Widget _buildSuccessBanner(String message) {
+    final scheme = Theme.of(context).colorScheme;
     return Container(
       width: double.infinity,
       padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
       decoration: BoxDecoration(
-        color: const Color(0xFFECFDF5),
+        color: scheme.tertiaryContainer,
         borderRadius: BorderRadius.circular(10),
-        border: Border.all(color: const Color(0xFFA7F3D0)),
+        border: Border.all(color: scheme.tertiary.withValues(alpha: 0.35)),
       ),
       child: Row(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          const Icon(Icons.check_circle_outline_rounded, color: Color(0xFF059669), size: 18),
+          Icon(
+            Icons.check_circle_outline_rounded,
+            color: scheme.tertiary,
+            size: 18,
+          ),
           const SizedBox(width: 8),
           Expanded(
             child: Text(
               message,
-              style: const TextStyle(
+              style: TextStyle(
                 fontSize: 13,
-                color: Color(0xFF065F46),
+                color: scheme.onTertiaryContainer,
                 fontWeight: FontWeight.w500,
               ),
             ),
@@ -768,36 +827,36 @@ class _ForgotPasswordPageState extends State<ForgotPasswordPage> {
     required IconData icon,
     Widget? suffixIcon,
   }) {
+    final scheme = Theme.of(context).colorScheme;
     return InputDecoration(
       hintText: hint,
-      hintStyle: const TextStyle(color: AppColors.subtitleColor, fontSize: 14),
-      prefixIcon: Icon(icon, color: AppColors.subtitleColor, size: 20),
+      hintStyle: TextStyle(color: scheme.onSurfaceVariant, fontSize: 14),
+      prefixIcon: Icon(icon, color: scheme.onSurfaceVariant, size: 20),
       suffixIcon: suffixIcon,
       filled: true,
-      fillColor: Colors.white,
+      fillColor: scheme.surfaceContainerHigh,
       contentPadding: const EdgeInsets.symmetric(vertical: 14, horizontal: 16),
       border: OutlineInputBorder(
         borderRadius: BorderRadius.circular(12),
-        borderSide: const BorderSide(color: Color(0xFFE2E8F0)),
+        borderSide: BorderSide(color: scheme.outlineVariant),
       ),
       enabledBorder: OutlineInputBorder(
         borderRadius: BorderRadius.circular(12),
-        borderSide: const BorderSide(color: Color(0xFFE2E8F0)),
+        borderSide: BorderSide(color: scheme.outlineVariant),
       ),
       focusedBorder: OutlineInputBorder(
         borderRadius: BorderRadius.circular(12),
-        borderSide: const BorderSide(color: AppColors.primaryBlue, width: 1.8),
+        borderSide: BorderSide(color: scheme.primary, width: 1.8),
       ),
     );
   }
 
   ButtonStyle _primaryButtonStyle() {
+    final scheme = Theme.of(context).colorScheme;
     return ElevatedButton.styleFrom(
-      backgroundColor: AppColors.primaryBlue,
-      foregroundColor: Colors.white,
-      shape: RoundedRectangleBorder(
-        borderRadius: BorderRadius.circular(12),
-      ),
+      backgroundColor: scheme.primary,
+      foregroundColor: scheme.onPrimary,
+      shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
       elevation: 0,
     );
   }

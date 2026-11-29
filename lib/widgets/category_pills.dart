@@ -1,6 +1,6 @@
 import 'package:flutter/material.dart';
 
-import '../data/module_data.dart';
+import '../data/category_data.dart';
 import '../models/learning_module.dart';
 import '../theme/app_colors.dart';
 

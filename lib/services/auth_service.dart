@@ -44,8 +44,26 @@ class AuthService {
     final response = await ApiService.post(
       '/student/auth/login',
       body: {'email': email, 'password': password},
+      redirectOnUnauthorized: false,
     );
 
+    return _persistLoginResponse(response);
+  }
+
+  /// Login siswa menggunakan Google ID token yang diverifikasi oleh API.
+  static Future<User> loginWithGoogleIdToken(String idToken) async {
+    final response = await ApiService.post(
+      '/student/auth/google',
+      body: {'id_token': idToken},
+      redirectOnUnauthorized: false,
+    );
+
+    return _persistLoginResponse(response);
+  }
+
+  static Future<User> _persistLoginResponse(
+    Map<String, dynamic> response,
+  ) async {
     // Ambil token dari data atau top-level (backward compat)
     final data = response['data'] as Map<String, dynamic>?;
     final token = (data?['token'] ?? response['token']) as String?;

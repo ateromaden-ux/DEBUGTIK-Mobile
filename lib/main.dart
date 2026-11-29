@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+
 import 'pages/splash_page.dart';
 import 'services/api_service.dart';
 import 'services/theme_service.dart';
@@ -25,6 +26,7 @@ class DebugTikApp extends StatelessWidget {
           theme: AppTheme.lightTheme,
           darkTheme: AppTheme.darkTheme,
           themeMode: currentMode,
+          themeAnimationDuration: const Duration(milliseconds: 220),
           home: const SplashPage(),
         );
       },

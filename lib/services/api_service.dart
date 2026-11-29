@@ -1,7 +1,9 @@
 import 'dart:async';
 import 'dart:convert';
+
 import 'package:flutter/material.dart';
 import 'package:http/http.dart' as http;
+
 import '../config/app_config.dart';
 import '../pages/login_page.dart';
 import 'auth_service.dart';
@@ -13,7 +15,11 @@ class ApiException implements Exception {
   final int statusCode;
   final String message;
   final Map<String, dynamic>? errors;
-  const ApiException({required this.statusCode, required this.message, this.errors});
+  const ApiException({
+    required this.statusCode,
+    required this.message,
+    this.errors,
+  });
 
   @override
   String toString() => 'ApiException($statusCode): $message';
@@ -30,7 +36,10 @@ class ApiService {
     };
   }
 
-  static Future<Map<String, dynamic>> _handleResponse(http.Response resp) async {
+  static Future<Map<String, dynamic>> _handleResponse(
+    http.Response resp, {
+    bool redirectOnUnauthorized = true,
+  }) async {
     Map<String, dynamic> body;
     try {
       body = jsonDecode(resp.body) as Map<String, dynamic>;
@@ -43,17 +52,22 @@ class ApiService {
     }
 
     // Utamakan message di body
-    final msg = body['message'] as String? ??
+    final msg =
+        body['message'] as String? ??
         body['error'] as String? ??
         'Terjadi kesalahan pada server (${resp.statusCode}).';
     final errors = body['errors'] as Map<String, dynamic>?;
 
     // Handle 401 secara global: hapus token & arahkan ke login
-    if (resp.statusCode == 401) {
+    if (resp.statusCode == 401 && redirectOnUnauthorized) {
       _redirectToLogin();
     }
 
-    throw ApiException(statusCode: resp.statusCode, message: msg, errors: errors);
+    throw ApiException(
+      statusCode: resp.statusCode,
+      message: msg,
+      errors: errors,
+    );
   }
 
   static bool _isRedirecting = false;
@@ -63,15 +77,17 @@ class ApiService {
     _isRedirecting = true;
 
     // Bersihkan sesi lokal terlebih dahulu agar tidak terjadi infinite loop 401
-    AuthService.clearLocalSession().then((_) {
-      navigatorKey.currentState?.pushAndRemoveUntil(
-        MaterialPageRoute(builder: (_) => const LoginPage()),
-        (route) => false,
-      );
-      _isRedirecting = false;
-    }).catchError((_) {
-      _isRedirecting = false;
-    });
+    AuthService.clearLocalSession()
+        .then((_) {
+          navigatorKey.currentState?.pushAndRemoveUntil(
+            MaterialPageRoute(builder: (_) => const LoginPage()),
+            (route) => false,
+          );
+          _isRedirecting = false;
+        })
+        .catchError((_) {
+          _isRedirecting = false;
+        });
   }
 
   static Future<Map<String, dynamic>> get(
@@ -87,7 +103,8 @@ class ApiService {
     } on TimeoutException {
       throw const ApiException(
         statusCode: 0,
-        message: 'Koneksi timeout. Periksa internet atau pastikan server menyala.',
+        message:
+            'Koneksi timeout. Periksa internet atau pastikan server menyala.',
       );
     } catch (e) {
       if (e is ApiException) rethrow;
@@ -102,6 +119,7 @@ class ApiService {
     String endpoint, {
     Map<String, dynamic>? body,
     String? token,
+    bool redirectOnUnauthorized = true,
   }) async {
     final uri = Uri.parse('${AppConfig.baseUrl}$endpoint');
     try {
@@ -112,11 +130,15 @@ class ApiService {
             body: jsonEncode(body ?? {}),
           )
           .timeout(_timeout);
-      return await _handleResponse(resp);
+      return await _handleResponse(
+        resp,
+        redirectOnUnauthorized: redirectOnUnauthorized,
+      );
     } on TimeoutException {
       throw const ApiException(
         statusCode: 0,
-        message: 'Koneksi timeout. Periksa internet atau pastikan server menyala.',
+        message:
+            'Koneksi timeout. Periksa internet atau pastikan server menyala.',
       );
     } catch (e) {
       if (e is ApiException) rethrow;
@@ -145,7 +167,8 @@ class ApiService {
     } on TimeoutException {
       throw const ApiException(
         statusCode: 0,
-        message: 'Koneksi timeout. Periksa internet atau pastikan server menyala.',
+        message:
+            'Koneksi timeout. Periksa internet atau pastikan server menyala.',
       );
     } catch (e) {
       if (e is ApiException) rethrow;
@@ -174,11 +197,13 @@ class ApiService {
 
     if (fields != null) request.fields.addAll(fields);
     if (fileBytes != null && fileKey != null) {
-      request.files.add(http.MultipartFile.fromBytes(
-        fileKey,
-        fileBytes,
-        filename: filename ?? 'profile_photo.jpg',
-      ));
+      request.files.add(
+        http.MultipartFile.fromBytes(
+          fileKey,
+          fileBytes,
+          filename: filename ?? 'profile_photo.jpg',
+        ),
+      );
     }
 
     try {
@@ -188,7 +213,8 @@ class ApiService {
     } on TimeoutException {
       throw const ApiException(
         statusCode: 0,
-        message: 'Koneksi timeout. Periksa internet atau pastikan server menyala.',
+        message:
+            'Koneksi timeout. Periksa internet atau pastikan server menyala.',
       );
     } catch (e) {
       if (e is ApiException) rethrow;

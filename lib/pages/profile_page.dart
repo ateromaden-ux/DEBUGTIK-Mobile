@@ -1,5 +1,7 @@
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import 'package:image_picker/image_picker.dart';
+
 import '../models/user.dart';
 import '../services/auth_service.dart';
 import '../services/api_service.dart';
@@ -39,6 +41,11 @@ class _ProfilePageState extends State<ProfilePage> {
       _kelasController.text = user.kelas ?? '';
       _noHpController.text = user.noHp ?? '';
     }
+  }
+
+  Future<void> _refreshProfile() async {
+    final user = await AuthService.validateSession();
+    if (mounted && user != null) _loadCurrentUserData();
   }
 
   @override
@@ -87,7 +94,9 @@ class _ProfilePageState extends State<ProfilePage> {
       if (mounted) {
         ScaffoldMessenger.of(context).showSnackBar(
           const SnackBar(
-            content: Text('Gagal memperbarui profil. Periksa koneksi internet.'),
+            content: Text(
+              'Gagal memperbarui profil. Periksa koneksi internet.',
+            ),
             backgroundColor: AppColors.rose500,
             behavior: SnackBarBehavior.floating,
           ),
@@ -99,53 +108,100 @@ class _ProfilePageState extends State<ProfilePage> {
   }
 
   Future<void> _pickImage() async {
-    final picker = ImagePicker();
-    final file = await picker.pickImage(
-      source: ImageSource.gallery,
-      maxWidth: 800,
-      maxHeight: 800,
-      imageQuality: 85,
+    final source = await showModalBottomSheet<ImageSource>(
+      context: context,
+      builder: (context) => SafeArea(
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            ListTile(
+              leading: const Icon(Icons.photo_camera_outlined),
+              title: const Text('Ambil foto'),
+              onTap: () => Navigator.pop(context, ImageSource.camera),
+            ),
+            ListTile(
+              leading: const Icon(Icons.photo_library_outlined),
+              title: const Text('Pilih dari galeri'),
+              subtitle: const Text('Foto JPG/PNG, maksimal 2 MB'),
+              onTap: () => Navigator.pop(context, ImageSource.gallery),
+            ),
+            const SizedBox(height: 8),
+          ],
+        ),
+      ),
     );
+    if (source == null || !mounted) return;
 
-    if (file != null) {
-      setState(() => _isUploadingPhoto = true);
-      try {
-        final bytes = await file.readAsBytes();
-        await AuthService.uploadPhoto(
-          fileBytes: bytes,
-          filename: file.name,
+    try {
+      final file = await ImagePicker().pickImage(
+        source: source,
+        maxWidth: 800,
+        maxHeight: 800,
+        imageQuality: 85,
+      );
+      if (file == null || !mounted) return;
+
+      final bytes = await file.readAsBytes();
+      if (!mounted) return;
+      if (bytes.length > 2 * 1024 * 1024) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          const SnackBar(
+            content: Text('Ukuran foto harus maksimal 2 MB.'),
+            behavior: SnackBarBehavior.floating,
+          ),
         );
-        if (mounted) {
-          ScaffoldMessenger.of(context).showSnackBar(
-            const SnackBar(
-              content: Text('Foto profil berhasil diunggah!'),
-              backgroundColor: AppColors.emerald600,
-              behavior: SnackBarBehavior.floating,
+        return;
+      }
+
+      setState(() => _isUploadingPhoto = true);
+      await AuthService.uploadPhoto(fileBytes: bytes, filename: file.name);
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          const SnackBar(
+            content: Text('Foto profil berhasil diperbarui.'),
+            backgroundColor: AppColors.emerald600,
+            behavior: SnackBarBehavior.floating,
+          ),
+        );
+      }
+    } on ApiException catch (e) {
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(
+            content: Text(e.message),
+            backgroundColor: AppColors.rose500,
+            behavior: SnackBarBehavior.floating,
+          ),
+        );
+      }
+    } on PlatformException catch (e) {
+      if (mounted) {
+        final accessDenied = e.code.toLowerCase().contains('denied');
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(
+            content: Text(
+              accessDenied
+                  ? 'Izin kamera atau galeri ditolak. Aktifkan izinnya di Pengaturan perangkat.'
+                  : 'Tidak dapat membuka kamera atau galeri. Coba lagi.',
             ),
-          );
-        }
-      } on ApiException catch (e) {
-        if (mounted) {
-          ScaffoldMessenger.of(context).showSnackBar(
-            SnackBar(
-              content: Text(e.message),
-              backgroundColor: AppColors.rose500,
-              behavior: SnackBarBehavior.floating,
-            ),
-          );
-        }
-      } catch (e) {
-        if (mounted) {
-          ScaffoldMessenger.of(context).showSnackBar(
-            SnackBar(
-              content: Text('Gagal mengunggah foto profil: $e'),
-              backgroundColor: AppColors.rose500,
-              behavior: SnackBarBehavior.floating,
-            ),
-          );
-        }
-      } finally {
-        if (mounted) setState(() => _isUploadingPhoto = false);
+            backgroundColor: AppColors.rose500,
+            behavior: SnackBarBehavior.floating,
+          ),
+        );
+      }
+    } catch (e) {
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(
+            content: Text('Gagal mengunggah foto profil: $e'),
+            backgroundColor: AppColors.rose500,
+            behavior: SnackBarBehavior.floating,
+          ),
+        );
+      }
+    } finally {
+      if (mounted && _isUploadingPhoto) {
+        setState(() => _isUploadingPhoto = false);
       }
     }
   }
@@ -155,18 +211,26 @@ class _ProfilePageState extends State<ProfilePage> {
       context: context,
       builder: (dialogCtx) => AlertDialog(
         shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(16)),
-        title: const Text('Konfirmasi Keluar', style: TextStyle(fontWeight: FontWeight.bold)),
+        title: const Text(
+          'Konfirmasi Keluar',
+          style: TextStyle(fontWeight: FontWeight.bold),
+        ),
         content: const Text('Apakah Anda yakin ingin keluar dari akun ini?'),
         actions: [
           TextButton(
             onPressed: () => Navigator.pop(dialogCtx, false),
-            child: const Text('Batal', style: TextStyle(color: AppColors.slate600)),
+            child: const Text(
+              'Batal',
+              style: TextStyle(color: AppColors.slate600),
+            ),
           ),
           ElevatedButton(
             style: ElevatedButton.styleFrom(
               backgroundColor: AppColors.rose500,
               foregroundColor: Colors.white,
-              shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(8)),
+              shape: RoundedRectangleBorder(
+                borderRadius: BorderRadius.circular(8),
+              ),
             ),
             onPressed: () => Navigator.pop(dialogCtx, true),
             child: const Text('Keluar'),
@@ -193,14 +257,23 @@ class _ProfilePageState extends State<ProfilePage> {
       currentIndex: 3,
       headerTitle: 'Profil',
       headerSubtitle: 'Pengaturan Akun',
+      onRefresh: _refreshProfile,
       body: ValueListenableBuilder<User?>(
         valueListenable: AuthService.userNotifier,
         builder: (context, user, _) {
           if (user == null) {
-            return const Center(child: CircularProgressIndicator());
+            return const SingleChildScrollView(
+              physics: AlwaysScrollableScrollPhysics(),
+              child: SizedBox(
+                height: 320,
+                child: Center(child: CircularProgressIndicator()),
+              ),
+            );
           }
 
+          final scheme = Theme.of(context).colorScheme;
           return SingleChildScrollView(
+            physics: const AlwaysScrollableScrollPhysics(),
             padding: const EdgeInsets.symmetric(horizontal: 20, vertical: 24),
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.center,
@@ -215,8 +288,8 @@ class _ProfilePageState extends State<ProfilePage> {
                         height: 104,
                         decoration: BoxDecoration(
                           shape: BoxShape.circle,
-                          color: AppColors.sky100,
-                          border: Border.all(color: Colors.white, width: 3),
+                          color: scheme.secondaryContainer,
+                          border: Border.all(color: scheme.surface, width: 3),
                           boxShadow: [
                             BoxShadow(
                               color: AppColors.slate900.withValues(alpha: 0.08),
@@ -227,37 +300,33 @@ class _ProfilePageState extends State<ProfilePage> {
                         ),
                         child: ClipOval(
                           child: _isUploadingPhoto
-                              ? const Center(child: CircularProgressIndicator(strokeWidth: 2.5))
-                              : user.fotoProfil != null && user.fotoProfil!.isNotEmpty
-                                  ? Image.network(
-                                      user.fotoProfil!,
-                                      fit: BoxFit.cover,
-                                      errorBuilder: (_, __, ___) => _buildInitialsAvatar(user),
-                                    )
-                                  : _buildInitialsAvatar(user),
+                              ? const Center(
+                                  child: CircularProgressIndicator(
+                                    strokeWidth: 2.5,
+                                  ),
+                                )
+                              : user.fotoProfil != null &&
+                                    user.fotoProfil!.isNotEmpty
+                              ? Image.network(
+                                  user.fotoProfil!,
+                                  fit: BoxFit.cover,
+                                  errorBuilder: (_, _, _) =>
+                                      _buildInitialsAvatar(user),
+                                )
+                              : _buildInitialsAvatar(user),
                         ),
                       ),
-                      GestureDetector(
-                        onTap: _isUploadingPhoto ? null : _pickImage,
-                        child: Container(
-                          padding: const EdgeInsets.all(7),
-                          decoration: BoxDecoration(
-                            color: AppColors.primaryBlue,
-                            shape: BoxShape.circle,
-                            border: Border.all(color: Colors.white, width: 2),
-                            boxShadow: [
-                              BoxShadow(
-                                color: AppColors.slate900.withValues(alpha: 0.15),
-                                blurRadius: 6,
-                              ),
-                            ],
-                          ),
-                          child: const Icon(
-                            Icons.camera_alt_rounded,
-                            size: 16,
-                            color: Colors.white,
-                          ),
+                      IconButton.filled(
+                        onPressed: _isUploadingPhoto ? null : _pickImage,
+                        tooltip: 'Ubah foto profil',
+                        style: IconButton.styleFrom(
+                          backgroundColor: scheme.primary,
+                          foregroundColor: scheme.onPrimary,
+                          side: BorderSide(color: scheme.surface, width: 2),
+                          minimumSize: const Size(48, 48),
+                          maximumSize: const Size(48, 48),
                         ),
+                        icon: const Icon(Icons.camera_alt_rounded, size: 20),
                       ),
                     ],
                   ),
@@ -273,18 +342,23 @@ class _ProfilePageState extends State<ProfilePage> {
                 ),
                 const SizedBox(height: 4),
                 Container(
-                  padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 3),
+                  padding: const EdgeInsets.symmetric(
+                    horizontal: 10,
+                    vertical: 3,
+                  ),
                   decoration: BoxDecoration(
-                    color: AppColors.sky50,
+                    color: scheme.secondaryContainer,
                     borderRadius: BorderRadius.circular(20),
-                    border: Border.all(color: AppColors.sky200),
+                    border: Border.all(color: scheme.outlineVariant),
                   ),
                   child: Text(
-                    user.kelas != null && user.kelas!.isNotEmpty ? user.kelas! : 'Siswa',
-                    style: const TextStyle(
+                    user.kelas != null && user.kelas!.isNotEmpty
+                        ? user.kelas!
+                        : 'Siswa',
+                    style: TextStyle(
                       fontSize: 12,
                       fontWeight: FontWeight.w600,
-                      color: AppColors.sky700,
+                      color: scheme.onSecondaryContainer,
                     ),
                   ),
                 ),
@@ -308,16 +382,20 @@ class _ProfilePageState extends State<ProfilePage> {
                   child: Column(
                     crossAxisAlignment: CrossAxisAlignment.start,
                     children: [
-                      const Row(
+                      Row(
                         children: [
-                          Icon(Icons.badge_outlined, size: 18, color: AppColors.primaryBlue),
-                          SizedBox(width: 8),
+                          Icon(
+                            Icons.badge_outlined,
+                            size: 18,
+                            color: scheme.primary,
+                          ),
+                          const SizedBox(width: 8),
                           Text(
                             'Informasi Pribadi',
                             style: TextStyle(
                               fontSize: 14,
                               fontWeight: FontWeight.w700,
-                              color: AppColors.slate800,
+                              color: scheme.onSurface,
                             ),
                           ),
                         ],
@@ -413,18 +491,26 @@ class _ProfilePageState extends State<ProfilePage> {
                     builder: (context, mode, _) {
                       final isDark = mode == ThemeMode.dark;
                       return SwitchListTile(
-                        contentPadding: const EdgeInsets.symmetric(horizontal: 16, vertical: 2),
+                        contentPadding: const EdgeInsets.symmetric(
+                          horizontal: 16,
+                          vertical: 2,
+                        ),
                         secondary: Container(
                           padding: const EdgeInsets.all(8),
                           decoration: BoxDecoration(
                             color: isDark
-                                ? const Color(0xFFFACC15).withValues(alpha: 0.15)
+                                ? const Color(0xFFFACC15)
+                                      .withValues(alpha: 0.15)
                                 : AppColors.sky600.withValues(alpha: 0.1),
                             borderRadius: BorderRadius.circular(10),
                           ),
                           child: Icon(
-                            isDark ? Icons.dark_mode_rounded : Icons.light_mode_rounded,
-                            color: isDark ? const Color(0xFFFACC15) : AppColors.sky600,
+                            isDark
+                                ? Icons.dark_mode_rounded
+                                : Icons.light_mode_rounded,
+                            color: isDark
+                                ? const Color(0xFFFACC15)
+                                : AppColors.sky600,
                             size: 20,
                           ),
                         ),
@@ -435,9 +521,12 @@ class _ProfilePageState extends State<ProfilePage> {
                             fontWeight: FontWeight.w600,
                           ),
                         ),
-                        subtitle: const Text(
+                        subtitle: Text(
                           'Tersimpan otomatis di preferensi perangkat',
-                          style: TextStyle(fontSize: 12, color: AppColors.slate400),
+                          style: TextStyle(
+                            fontSize: 12,
+                            color: scheme.onSurfaceVariant,
+                          ),
                         ),
                         value: isDark,
                         onChanged: (_) => ThemeService.toggleTheme(),
@@ -450,19 +539,26 @@ class _ProfilePageState extends State<ProfilePage> {
                 // ─── TOMBOL KELUAR CARD ───
                 Container(
                   decoration: BoxDecoration(
-                    color: Colors.white,
+                    color: scheme.surfaceContainerLow,
                     borderRadius: BorderRadius.circular(16),
-                    border: Border.all(color: AppColors.slate200),
+                    border: Border.all(color: scheme.outlineVariant),
                   ),
                   child: ListTile(
-                    contentPadding: const EdgeInsets.symmetric(horizontal: 16, vertical: 4),
+                    contentPadding: const EdgeInsets.symmetric(
+                      horizontal: 16,
+                      vertical: 4,
+                    ),
                     leading: Container(
                       padding: const EdgeInsets.all(8),
                       decoration: BoxDecoration(
                         color: AppColors.rose500.withValues(alpha: 0.1),
                         borderRadius: BorderRadius.circular(10),
                       ),
-                      child: const Icon(Icons.logout_rounded, color: AppColors.rose500, size: 20),
+                      child: const Icon(
+                        Icons.logout_rounded,
+                        color: AppColors.rose500,
+                        size: 20,
+                      ),
                     ),
                     title: const Text(
                       'Keluar dari Akun',
@@ -472,7 +568,10 @@ class _ProfilePageState extends State<ProfilePage> {
                         color: AppColors.rose500,
                       ),
                     ),
-                    trailing: const Icon(Icons.chevron_right_rounded, color: AppColors.slate400),
+                    trailing: Icon(
+                      Icons.chevron_right_rounded,
+                      color: scheme.onSurfaceVariant,
+                    ),
                     onTap: _confirmLogout,
                   ),
                 ),
@@ -489,10 +588,10 @@ class _ProfilePageState extends State<ProfilePage> {
     return Center(
       child: Text(
         user.initials,
-        style: const TextStyle(
+        style: TextStyle(
           fontSize: 36,
           fontWeight: FontWeight.w800,
-          color: AppColors.primaryBlue,
+          color: Theme.of(context).colorScheme.primary,
         ),
       ),
     );
@@ -508,7 +607,6 @@ class _ProfilePageState extends State<ProfilePage> {
     String? hint,
   }) {
     final errorMessage = _errors?[fieldKey]?[0];
-    final isDark = Theme.of(context).brightness == Brightness.dark;
 
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
@@ -528,28 +626,43 @@ class _ProfilePageState extends State<ProfilePage> {
           readOnly: readOnly,
           style: TextStyle(
             fontSize: 14,
-            color: readOnly ? AppColors.textMuted(context) : AppColors.textPrimary(context),
+            color: readOnly
+                ? AppColors.textMuted(context)
+                : AppColors.textPrimary(context),
             fontWeight: FontWeight.w500,
           ),
           decoration: InputDecoration(
             hintText: hint,
-            hintStyle: const TextStyle(fontSize: 13, color: AppColors.slate400),
-            prefixIcon: Icon(icon, size: 19, color: readOnly ? AppColors.slate400 : AppColors.slate500),
+            hintStyle: TextStyle(
+              fontSize: 13,
+              color: Theme.of(context).colorScheme.onSurfaceVariant,
+            ),
+            prefixIcon: Icon(
+              icon,
+              size: 19,
+              color: readOnly ? AppColors.slate400 : AppColors.slate500,
+            ),
             filled: true,
-            fillColor: isDark
-                ? (readOnly ? const Color(0xFF1E293B) : const Color(0xFF0F172A))
-                : (readOnly ? AppColors.slate100 : AppColors.slate50),
-            contentPadding: const EdgeInsets.symmetric(horizontal: 14, vertical: 12),
+            fillColor: AppColors.fieldBackground(context, readOnly: readOnly),
+            contentPadding: const EdgeInsets.symmetric(
+              horizontal: 14,
+              vertical: 12,
+            ),
             errorText: errorMessage,
             enabledBorder: OutlineInputBorder(
               borderRadius: BorderRadius.circular(12),
               borderSide: BorderSide(
-                color: errorMessage != null ? AppColors.rose400 : AppColors.cardBorder(context),
+                color: errorMessage != null
+                    ? AppColors.rose400
+                    : AppColors.cardBorder(context),
               ),
             ),
             focusedBorder: OutlineInputBorder(
               borderRadius: BorderRadius.circular(12),
-              borderSide: const BorderSide(color: AppColors.primaryBlue, width: 1.5),
+              borderSide: const BorderSide(
+                color: AppColors.primaryBlue,
+                width: 1.5,
+              ),
             ),
           ),
         ),

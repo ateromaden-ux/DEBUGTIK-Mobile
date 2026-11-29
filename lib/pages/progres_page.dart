@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 
 import '../services/api_service.dart';
 import '../services/auth_service.dart';
+import '../services/offline_cache_service.dart';
 import '../widgets/main_scaffold.dart';
 import '../widgets/progress/leaderboard_card.dart';
 import '../widgets/progress/progress_stat_grid.dart';
@@ -52,6 +53,7 @@ class _ProgresPageState extends State<ProgresPage> {
 
       if (res['success'] == true && res['data'] != null) {
         final data = res['data'] as Map<String, dynamic>;
+        await OfflineCacheService.cacheLearningProgress(data);
 
         final rawActiveDays = data['active_days'] as List<dynamic>? ?? [];
         final parsedDays = rawActiveDays.map((d) => d == true).toList();
@@ -73,7 +75,29 @@ class _ProgresPageState extends State<ProgresPage> {
         if (mounted) setState(() => _isLoading = false);
       }
     } catch (_) {
-      if (mounted) setState(() => _isLoading = false);
+      final cached = await OfflineCacheService.getCachedLearningProgress();
+      if (mounted && cached != null) {
+        setState(() {
+          _totalMateri = (cached['total_materi'] as num?)?.toInt() ?? 0;
+          _materiSelesai = (cached['materi_selesai'] as num?)?.toInt() ?? 0;
+          _totalKuis = (cached['total_kuis'] as num?)?.toInt() ?? 0;
+          _kuisSelesai = (cached['kuis_selesai'] as num?)?.toInt() ?? 0;
+          _nilaiRerata =
+              (cached['nilai_rerata_kuis'] as num?)?.toDouble() ?? 0.0;
+          final rawActiveDays =
+              cached['active_days'] as List<dynamic>? ?? [];
+          final parsedDays = rawActiveDays.map((d) => d == true).toList();
+          _activeDays =
+              parsedDays.length == 7 ? parsedDays : _activeDays;
+          _activeCount =
+              (cached['active_count'] as num?)?.toInt() ?? 0;
+          _totalTarget =
+              (cached['total_target'] as num?)?.toInt() ?? 7;
+          _isLoading = false;
+        });
+      } else if (mounted) {
+        setState(() => _isLoading = false);
+      }
     }
   }
 
@@ -147,6 +171,7 @@ class _ProgresPageState extends State<ProgresPage> {
           ]);
         },
         child: ListView(
+          physics: const AlwaysScrollableScrollPhysics(),
           padding: const EdgeInsets.fromLTRB(16, 16, 16, 24),
           children: [
             const StudentProfileCard(),

@@ -8,7 +8,7 @@ import '../services/api_service.dart';
 import '../services/auth_service.dart';
 import '../services/reader_service.dart';
 import '../theme/app_colors.dart';
-import 'reader_page.dart';
+import 'open_materi_attachment.dart';
 
 class ModuleDetailPage extends StatefulWidget {
   final LearningModule module;
@@ -45,7 +45,7 @@ class _ModuleDetailPageState extends State<ModuleDetailPage> {
         final rawAttachments = data['attachments'] as List<dynamic>? ?? [];
         final parsed = rawAttachments
             .map((e) => MateriAttachment.fromJson(e as Map<String, dynamic>))
-            .where((att) => att.isPdf)
+            .where((att) => att.isViewable)
             .toList();
 
         if (mounted) {
@@ -65,17 +65,14 @@ class _ModuleDetailPageState extends State<ModuleDetailPage> {
     }
   }
 
-  void _openReader(MateriAttachment attachment) {
-    Navigator.push(
+  void _openAttachment(MateriAttachment attachment) {
+    openMateriAttachment(
       context,
-      MaterialPageRoute(
-        builder: (_) => ReaderPage(
-          materiId: widget.module.id,
-          materiTitle: widget.module.title,
-          initialAttachment: attachment,
-          attachments: _attachments,
-        ),
-      ),
+      materiId: widget.module.id,
+      materiTitle: widget.module.title,
+      headerSubtitle: '${widget.module.code} · ${widget.module.categoryLabel}',
+      initialAttachment: attachment,
+      attachments: _attachments,
     ).then((_) {
       // Refresh detail saat kembali dari reader
       _fetchDetail();
@@ -103,13 +100,20 @@ class _ModuleDetailPageState extends State<ModuleDetailPage> {
         ),
       );
 
-      final file = await ReaderService.prepareDownloadFile(
-        materiId: widget.module.id,
-        attachmentId: att.id,
-        downloadEndpoint: att.downloadEndpoint ??
-            '/api/materi/${widget.module.id}/pdf/${att.id}/download',
-        filename: att.namaFile,
-      );
+      final downloadEndpoint = att.downloadEndpoint ??
+          '/api/materi/${widget.module.id}/attachments/${att.id}/download';
+      final file = att.isPdf
+          ? await ReaderService.prepareDownloadFile(
+              materiId: widget.module.id,
+              attachmentId: att.id,
+              downloadEndpoint: downloadEndpoint,
+              filename: att.namaFile,
+            )
+          : await ReaderService.prepareAttachmentDownloadFile(
+              endpoint: downloadEndpoint,
+              filename: att.namaFile,
+              attachmentId: att.id,
+            );
 
       final params = SaveFileDialogParams(sourceFilePath: file.path);
       final filePath = await FlutterFileDialog.saveFile(params: params);
@@ -120,11 +124,11 @@ class _ModuleDetailPageState extends State<ModuleDetailPage> {
         ScaffoldMessenger.of(context).showSnackBar(
           SnackBar(
             content: const Text('File tersimpan'),
-            backgroundColor: AppColors.emerald600,
+            backgroundColor: Theme.of(context).colorScheme.tertiary,
             behavior: SnackBarBehavior.floating,
             action: SnackBarAction(
               label: 'Buka',
-              textColor: Colors.white,
+              textColor: Theme.of(context).colorScheme.onTertiary,
               onPressed: () => OpenFilex.open(filePath),
             ),
           ),
@@ -147,25 +151,27 @@ class _ModuleDetailPageState extends State<ModuleDetailPage> {
 
   @override
   Widget build(BuildContext context) {
+    final scheme = Theme.of(context).colorScheme;
     return Scaffold(
-      backgroundColor: AppColors.slate50,
+      backgroundColor: scheme.surfaceContainerLowest,
       appBar: AppBar(
         title: Text(widget.module.categoryLabel,
             style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 16)),
-        backgroundColor: AppColors.primaryBlue,
-        foregroundColor: Colors.white,
+        backgroundColor: scheme.primary,
+        foregroundColor: scheme.onPrimary,
         elevation: 0,
       ),
       body: RefreshIndicator(
         onRefresh: _fetchDetail,
         child: ListView(
+          physics: const AlwaysScrollableScrollPhysics(),
           padding: const EdgeInsets.all(16),
           children: [
             // ── KARTU INFO MODUL ──
             Container(
               padding: const EdgeInsets.all(20),
               decoration: BoxDecoration(
-                color: Colors.white,
+                color: scheme.surfaceContainerLow,
                 borderRadius: BorderRadius.circular(16),
                 boxShadow: [
                   BoxShadow(
@@ -199,18 +205,18 @@ class _ModuleDetailPageState extends State<ModuleDetailPage> {
                   const SizedBox(height: 12),
                   Text(
                     widget.module.title,
-                    style: const TextStyle(
+                    style: TextStyle(
                       fontSize: 18,
                       fontWeight: FontWeight.bold,
-                      color: AppColors.slate900,
+                      color: scheme.onSurface,
                     ),
                   ),
                   const SizedBox(height: 8),
                   Text(
                     widget.module.description,
-                    style: const TextStyle(
+                    style: TextStyle(
                       fontSize: 13,
-                      color: AppColors.slate600,
+                      color: scheme.onSurfaceVariant,
                       height: 1.5,
                     ),
                   ),
@@ -220,12 +226,12 @@ class _ModuleDetailPageState extends State<ModuleDetailPage> {
             const SizedBox(height: 20),
 
             // ── HEADER DAFTAR BACAAN ──
-            const Text(
-              'Dokumen Materi (PDF)',
+            Text(
+              'Dokumen Materi',
               style: TextStyle(
                 fontSize: 15,
                 fontWeight: FontWeight.bold,
-                color: AppColors.slate900,
+                color: scheme.onSurface,
               ),
             ),
             const SizedBox(height: 12),
@@ -244,7 +250,7 @@ class _ModuleDetailPageState extends State<ModuleDetailPage> {
                   child: Text(
                     _errorMessage!,
                     textAlign: TextAlign.center,
-                    style: const TextStyle(color: AppColors.rose500, fontSize: 13),
+                    style: TextStyle(color: scheme.error, fontSize: 13),
                   ),
                 ),
               )
@@ -252,24 +258,31 @@ class _ModuleDetailPageState extends State<ModuleDetailPage> {
               Container(
                 padding: const EdgeInsets.all(24),
                 decoration: BoxDecoration(
-                  color: Colors.white,
+                  color: scheme.surfaceContainerLow,
                   borderRadius: BorderRadius.circular(14),
-                  border: Border.all(color: AppColors.slate200),
+                  border: Border.all(color: scheme.outlineVariant),
                 ),
-                child: const Column(
+                child: Column(
                   children: [
-                    Icon(Icons.insert_drive_file_outlined, size: 40, color: AppColors.slate400),
-                    SizedBox(height: 10),
+                    Icon(
+                      Icons.insert_drive_file_outlined,
+                      size: 40,
+                      color: scheme.onSurfaceVariant,
+                    ),
+                    const SizedBox(height: 10),
                     Text(
-                      'Guru belum mengunggah materi PDF untuk modul ini.',
+                      'Belum ada materi PDF, PNG/JPG, atau DOCX untuk modul ini.',
                       textAlign: TextAlign.center,
-                      style: TextStyle(fontSize: 13, color: AppColors.slate500),
+                      style: TextStyle(
+                        fontSize: 13,
+                        color: scheme.onSurfaceVariant,
+                      ),
                     ),
                   ],
                 ),
               )
             else
-              ..._attachments.map((att) => _buildPdfCard(att)),
+              ..._attachments.map((att) => _buildAttachmentCard(att)),
 
             // Tombol Mulai Baca Cepat jika hanya 1 attachment
             if (!_isLoading && _attachments.length == 1) ...[
@@ -279,20 +292,22 @@ class _ModuleDetailPageState extends State<ModuleDetailPage> {
                 height: 48,
                 child: ElevatedButton.icon(
                   style: ElevatedButton.styleFrom(
-                    backgroundColor: AppColors.primaryBlue,
-                    foregroundColor: Colors.white,
+                    backgroundColor: scheme.primary,
+                    foregroundColor: scheme.onPrimary,
                     shape: RoundedRectangleBorder(
                       borderRadius: BorderRadius.circular(12),
                     ),
                   ),
-                  onPressed: () => _openReader(_attachments.first),
+                  onPressed: () => _openAttachment(_attachments.first),
                   icon: const Icon(Icons.chrome_reader_mode_outlined),
                   label: Text(
-                    _attachments.first.sedangDibaca
-                        ? 'Lanjutkan Baca (Hal. ${_attachments.first.progres?.halamanTerakhir})'
-                        : _attachments.first.sudahDibaca
-                            ? 'Baca Ulang Dokumen'
-                            : 'Mulai Baca Modul',
+                    _attachments.first.isPdf
+                        ? _attachments.first.sedangDibaca
+                            ? 'Lanjutkan Baca (Hal. ${_attachments.first.progres?.halamanTerakhir})'
+                            : _attachments.first.sudahDibaca
+                                ? 'Baca Ulang Dokumen'
+                                : 'Mulai Baca Modul'
+                        : 'Buka Materi',
                     style: const TextStyle(fontWeight: FontWeight.bold),
                   ),
                 ),
@@ -304,18 +319,24 @@ class _ModuleDetailPageState extends State<ModuleDetailPage> {
     );
   }
 
-  Widget _buildPdfCard(MateriAttachment att) {
-    final progress = att.progres?.persentase ?? 0.0;
-    final isDone = att.sudahDibaca;
+  Widget _buildAttachmentCard(MateriAttachment att) {
+    final scheme = Theme.of(context).colorScheme;
+    final progress = att.isPdf ? att.progres?.persentase ?? 0.0 : 0.0;
+    final isDone = att.isPdf && att.sudahDibaca;
+    final icon = att.isPdf
+        ? Icons.picture_as_pdf_rounded
+        : att.isImage
+            ? Icons.image_outlined
+            : Icons.description_outlined;
 
     return Container(
       margin: const EdgeInsets.only(bottom: 12),
       padding: const EdgeInsets.all(14),
       decoration: BoxDecoration(
-        color: Colors.white,
+        color: scheme.surfaceContainerLow,
         borderRadius: BorderRadius.circular(14),
         border: Border.all(
-          color: isDone ? AppColors.emerald300 : AppColors.slate200,
+          color: isDone ? scheme.tertiary : scheme.outlineVariant,
         ),
       ),
       child: Column(
@@ -325,12 +346,14 @@ class _ModuleDetailPageState extends State<ModuleDetailPage> {
               Container(
                 padding: const EdgeInsets.all(10),
                 decoration: BoxDecoration(
-                  color: isDone ? AppColors.emerald50 : AppColors.sky50,
+                  color: isDone
+                      ? scheme.tertiaryContainer
+                      : scheme.secondaryContainer,
                   borderRadius: BorderRadius.circular(10),
                 ),
                 child: Icon(
-                  Icons.picture_as_pdf_rounded,
-                  color: isDone ? AppColors.emerald600 : AppColors.primaryBlue,
+                  icon,
+                  color: isDone ? scheme.tertiary : scheme.primary,
                   size: 22,
                 ),
               ),
@@ -343,18 +366,22 @@ class _ModuleDetailPageState extends State<ModuleDetailPage> {
                       att.namaFile,
                       maxLines: 1,
                       overflow: TextOverflow.ellipsis,
-                      style: const TextStyle(
+                      style: TextStyle(
                         fontWeight: FontWeight.bold,
                         fontSize: 13,
-                        color: AppColors.slate900,
+                        color: scheme.onSurface,
                       ),
                     ),
                     const SizedBox(height: 4),
                     Text(
-                      '${att.ukuranLabel} • ${att.statusLabel}',
+                      att.isPdf
+                          ? '${att.ukuranLabel} • ${att.statusLabel}'
+                          : '${att.ukuranLabel} • ${att.formatLabel}',
                       style: TextStyle(
                         fontSize: 11,
-                        color: isDone ? AppColors.emerald600 : AppColors.slate500,
+                        color: isDone
+                            ? scheme.tertiary
+                            : scheme.onSurfaceVariant,
                         fontWeight: isDone ? FontWeight.w600 : FontWeight.normal,
                       ),
                     ),
@@ -364,23 +391,27 @@ class _ModuleDetailPageState extends State<ModuleDetailPage> {
               IconButton(
                 icon: Icon(
                   att.bolehUnduh ? Icons.download_rounded : Icons.block_rounded,
-                  color: att.bolehUnduh ? AppColors.slate600 : AppColors.slate300,
+                  color: att.bolehUnduh
+                      ? scheme.onSurfaceVariant
+                      : scheme.outline,
                   size: 20,
                 ),
-                tooltip: att.bolehUnduh ? 'Unduh PDF' : 'Guru tidak mengizinkan unduhan',
+                tooltip: att.bolehUnduh
+                    ? 'Unduh ${att.formatLabel}'
+                    : 'Guru tidak mengizinkan unduhan',
                 onPressed: att.bolehUnduh ? () => _downloadAttachment(att) : null,
               ),
             ],
           ),
-          if (progress > 0) ...[
+          if (att.isPdf && progress > 0) ...[
             const SizedBox(height: 10),
             ClipRRect(
               borderRadius: BorderRadius.circular(4),
               child: LinearProgressIndicator(
                 value: progress,
                 minHeight: 4,
-                backgroundColor: AppColors.slate100,
-                color: isDone ? AppColors.emerald500 : AppColors.primaryBlue,
+                backgroundColor: scheme.surfaceContainerHigh,
+                color: isDone ? scheme.tertiary : scheme.primary,
               ),
             ),
           ],
@@ -389,18 +420,20 @@ class _ModuleDetailPageState extends State<ModuleDetailPage> {
             width: double.infinity,
             child: OutlinedButton.icon(
               style: OutlinedButton.styleFrom(
-                foregroundColor: AppColors.primaryBlue,
-                side: const BorderSide(color: AppColors.primaryBlue),
+                foregroundColor: scheme.primary,
+                side: BorderSide(color: scheme.primary),
                 shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(10)),
               ),
-              onPressed: () => _openReader(att),
+              onPressed: () => _openAttachment(att),
               icon: const Icon(Icons.book_outlined, size: 16),
               label: Text(
-                att.sedangDibaca
-                    ? 'Lanjutkan (Hal. ${att.progres?.halamanTerakhir})'
-                    : att.sudahDibaca
-                        ? 'Baca Ulang'
-                        : 'Baca Dokumen',
+                att.isPdf
+                    ? att.sedangDibaca
+                        ? 'Lanjutkan (Hal. ${att.progres?.halamanTerakhir})'
+                        : att.sudahDibaca
+                            ? 'Baca Ulang'
+                            : 'Baca Dokumen'
+                    : 'Buka ${att.formatLabel}',
                 style: const TextStyle(fontSize: 12, fontWeight: FontWeight.bold),
               ),
             ),

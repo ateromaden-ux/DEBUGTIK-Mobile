@@ -1,6 +1,7 @@
 import 'dart:async';
 import 'dart:io';
 import 'package:flutter/foundation.dart';
+import 'package:flutter/gestures.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_file_dialog/flutter_file_dialog.dart';
 import 'package:open_filex/open_filex.dart';
@@ -12,14 +13,26 @@ import '../models/materi_attachment.dart';
 import '../services/api_service.dart';
 import '../services/auth_service.dart';
 import '../services/reader_service.dart';
+import '../services/offline_cache_service.dart';
 import '../theme/app_colors.dart';
+import '../widgets/reader/reader_bookmark_service.dart';
+import '../widgets/reader/reader_header.dart';
+import '../widgets/reader/reader_page_list_sheet.dart';
+import '../widgets/reader/reader_read_mode_sheet.dart';
+import '../widgets/reader/reader_skeleton.dart';
+import '../widgets/reader/reader_toolbar.dart';
 import 'login_page.dart';
 
-enum ReaderThemeMode { light, dark, sepia }
+export '../widgets/reader/reader_read_mode_sheet.dart' show ReaderThemeMode;
 
 class ReaderPage extends StatefulWidget {
   final int materiId;
   final String materiTitle;
+
+  /// Baris kecil di header, contoh: "TIF110708 · Semester 1".
+  /// Jika kosong, header hanya menampilkan [materiTitle].
+  final String headerSubtitle;
+
   final MateriAttachment initialAttachment;
   final List<MateriAttachment> attachments;
 
@@ -27,6 +40,7 @@ class ReaderPage extends StatefulWidget {
     super.key,
     required this.materiId,
     required this.materiTitle,
+    this.headerSubtitle = '',
     required this.initialAttachment,
     required this.attachments,
   });
@@ -39,32 +53,74 @@ class _ReaderPageState extends State<ReaderPage> {
   late MateriAttachment _currentAttachment;
   final PdfViewerController _pdfController = PdfViewerController();
 
+  // ── Loading / error ────────────────────────────────────────────────────────
   bool _isLoading = true;
   double _downloadPercent = 0.0;
   String? _errorMessage;
   Uint8List? _pdfBytes;
+  bool _isRefreshingFile = false;
+  int? _pageToRestoreAfterRefresh;
 
+  // ── Navigasi ───────────────────────────────────────────────────────────────
   int _currentPage = 1;
   int _totalPages = 1;
-  bool _controlsVisible = true;
+
+  /// Halaman terjauh yang pernah dibuka (dipakai menghitung progres baca).
+  int _furthestPage = 1;
+
   bool _isCompletedNotified = false;
 
-  // Mode Tema & Tata Letak
+  // ── UI controls visibility ─────────────────────────────────────────────────
+  bool _controlsVisible = true;
+  int _activeReaderPointers = 0;
+  Offset? _readerPointerDownPosition;
+  Duration? _readerPointerDownTime;
+
+  // ── Tema & layout ──────────────────────────────────────────────────────────
   ReaderThemeMode _themeMode = ReaderThemeMode.light;
   bool _isHorizontalScroll = false;
 
-  // Export / Unduh
+  // ── Bookmark ───────────────────────────────────────────────────────────────
+  Set<int> _bookmarkedPages = {};
+  bool get _currentPageBookmarked =>
+      _bookmarkedPages.contains(_currentPage);
+
+  // ── Export ─────────────────────────────────────────────────────────────────
   bool _isExporting = false;
+
+  // ── Search ─────────────────────────────────────────────────────────────────
+  final PdfTextSearchResult _searchResult = PdfTextSearchResult();
+  bool _searchBarVisible = false;
+  final TextEditingController _searchController = TextEditingController();
 
   @override
   void initState() {
     super.initState();
     _currentAttachment = widget.initialAttachment;
-    _currentPage = _currentAttachment.progres?.halamanTerakhir ?? 1;
-    if (_currentPage < 1) _currentPage = 1;
+
+    final savedPage = _currentAttachment.progres?.halamanTerakhir ?? 1;
+    _currentPage = savedPage < 1 ? 1 : savedPage;
+    _furthestPage = _currentPage;
 
     _loadPreferences();
+    _restoreCachedProgress();
     _loadFile();
+    _loadBookmarks();
+  }
+
+  Future<void> _restoreCachedProgress() async {
+    final cached = await OfflineCacheService.getReadingProgress(
+      materiId: widget.materiId,
+      attachmentId: _currentAttachment.id,
+    );
+    if (cached == null || !mounted) return;
+    final page = (cached['halaman_terakhir'] as num?)?.toInt() ?? 1;
+    if (page < 1) return;
+    setState(() {
+      _currentPage = page;
+      _furthestPage = page;
+      _pageToRestoreAfterRefresh = page;
+    });
   }
 
   @override
@@ -78,29 +134,78 @@ class _ReaderPageState extends State<ReaderPage> {
       );
     }
     _pdfController.dispose();
+    _searchResult.dispose();
+    _searchController.dispose();
     ReaderService.dispose();
     super.dispose();
   }
 
+  // ── Preferences ────────────────────────────────────────────────────────────
+
   Future<void> _loadPreferences() async {
     final prefs = await SharedPreferences.getInstance();
-    final modeIndex = prefs.getInt('reader_theme_mode') ?? 0;
+    // Key 'reader_theme_mode' menyimpan index enum ReaderThemeMode
+    // (0=light, 1=sepia, 2=dark) sesuai urutan di reader_read_mode_sheet.dart
+    final modeIndex = (prefs.getInt('reader_theme_mode') ?? 0)
+        .clamp(0, ReaderThemeMode.values.length - 1);
     final isHorizontal = prefs.getBool('reader_horizontal') ?? false;
+    if (!mounted) return;
+    setState(() {
+      _themeMode = ReaderThemeMode.values[modeIndex];
+      _isHorizontalScroll = isHorizontal;
+    });
+  }
+
+  Future<void> _saveHorizontalPref(bool val) async {
+    final prefs = await SharedPreferences.getInstance();
+    await prefs.setBool('reader_horizontal', val);
+  }
+
+  // ── Bookmark ───────────────────────────────────────────────────────────────
+
+  Future<void> _loadBookmarks() async {
+    final bm = await ReaderBookmarkService.getBookmarks(_currentAttachment.id);
+    if (!mounted) return;
+    setState(() => _bookmarkedPages = bm);
+  }
+
+  Future<void> _toggleBookmark() async {
+    final added = await ReaderBookmarkService.toggle(
+        _currentAttachment.id, _currentPage);
+    if (!mounted) return;
+    setState(() {
+      if (added) {
+        _bookmarkedPages.add(_currentPage);
+      } else {
+        _bookmarkedPages.remove(_currentPage);
+      }
+    });
     if (mounted) {
-      setState(() {
-        _themeMode = ReaderThemeMode.values[modeIndex.clamp(0, 2)];
-        _isHorizontalScroll = isHorizontal;
-      });
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(
+          content: Text(
+            added
+                ? 'Bookmark ditambahkan di halaman $_currentPage'
+                : 'Bookmark dihapus dari halaman $_currentPage',
+          ),
+          backgroundColor:
+              added ? AppColors.readerAccent : AppColors.slate600,
+          behavior: SnackBarBehavior.floating,
+          duration: const Duration(seconds: 2),
+        ),
+      );
     }
   }
 
-  Future<void> _savePreferences() async {
-    final prefs = await SharedPreferences.getInstance();
-    await prefs.setInt('reader_theme_mode', _themeMode.index);
-    await prefs.setBool('reader_horizontal', _isHorizontalScroll);
-  }
+  // ── File loading (tidak diubah logikanya) ──────────────────────────────────
 
-  Future<void> _loadFile() async {
+  Future<void> _loadFile({
+    bool forceRefresh = false,
+    int? pageToRestore,
+  }) async {
+    _isRefreshingFile = forceRefresh;
+    _pageToRestoreAfterRefresh =
+        forceRefresh ? pageToRestore ?? _currentPage : null;
     setState(() {
       _isLoading = true;
       _errorMessage = null;
@@ -114,6 +219,7 @@ class _ReaderPageState extends State<ReaderPage> {
         pdfEndpoint: _currentAttachment.pdfEndpoint ??
             '/api/materi/${widget.materiId}/pdf/${_currentAttachment.id}',
         ukuran: _currentAttachment.ukuran,
+        forceRefresh: forceRefresh,
         onProgress: (p) {
           if (mounted) setState(() => _downloadPercent = p);
         },
@@ -125,14 +231,16 @@ class _ReaderPageState extends State<ReaderPage> {
         _isLoading = false;
       });
 
-      final lastPage = _currentAttachment.progres?.halamanTerakhir ?? 1;
-      if (lastPage > 1) {
+      final lastPage = forceRefresh
+          ? pageToRestore ?? _currentPage
+          : _currentAttachment.progres?.halamanTerakhir ?? 1;
+      if (!forceRefresh && lastPage > 1 && mounted) {
         ScaffoldMessenger.of(context).showSnackBar(
           SnackBar(
             content: Text('Melanjutkan dari halaman $lastPage'),
             behavior: SnackBarBehavior.floating,
             duration: const Duration(seconds: 2),
-            backgroundColor: AppColors.primaryBlue,
+            backgroundColor: AppColors.readerAccent,
           ),
         );
       }
@@ -163,10 +271,18 @@ class _ReaderPageState extends State<ReaderPage> {
     }
   }
 
+  Future<void> _refreshReader() async {
+    if (_isLoading || _isExporting || _pdfBytes == null) return;
+    await _loadFile(forceRefresh: true, pageToRestore: _currentPage);
+  }
+
+  // ── Page navigation ────────────────────────────────────────────────────────
+
   void _onPageChanged(int page) {
     if (!mounted) return;
     setState(() {
       _currentPage = page;
+      if (page > _furthestPage) _furthestPage = page;
     });
 
     ReaderService.saveProgressDebounced(
@@ -194,26 +310,93 @@ class _ReaderPageState extends State<ReaderPage> {
     }
   }
 
-  void _toggleControls() {
-    setState(() {
-      _controlsVisible = !_controlsVisible;
-    });
+  void _jumpToPage(int page) {
+    final target = page.clamp(1, _totalPages);
+    _pdfController.jumpToPage(target);
   }
 
-  Color get _backgroundColor {
-    switch (_themeMode) {
-      case ReaderThemeMode.dark:
-        return const Color(0xFF1E2228);
-      case ReaderThemeMode.sepia:
-        return const Color(0xFFFBF0D9);
-      case ReaderThemeMode.light:
-        return const Color(0xFF1E2228);
+  // ── Controls visibility ────────────────────────────────────────────────────
+
+  void _toggleControls() {
+    setState(() => _controlsVisible = !_controlsVisible);
+  }
+
+  void _onReaderPointerDown(PointerDownEvent event) {
+    _activeReaderPointers++;
+    if (_activeReaderPointers == 1) {
+      _readerPointerDownPosition = event.position;
+      _readerPointerDownTime = event.timeStamp;
+    } else {
+      _readerPointerDownPosition = null;
+      _readerPointerDownTime = null;
     }
   }
 
-  Color get _textColor {
-    return _themeMode == ReaderThemeMode.dark ? Colors.white : AppColors.slate900;
+  void _onReaderPointerMove(PointerMoveEvent event) {
+    final startPosition = _readerPointerDownPosition;
+    if (event.kind != PointerDeviceKind.touch ||
+        _activeReaderPointers != 1 ||
+        startPosition == null ||
+        _isLoading ||
+        _isExporting ||
+        _pdfBytes == null ||
+        _pdfController.zoomLevel > 1 ||
+        _pdfController.scrollOffset.dy > 1) {
+      return;
+    }
+
+    if (event.position.dy - startPosition.dy >= 96) {
+      _readerPointerDownPosition = null;
+      _readerPointerDownTime = null;
+      unawaited(_refreshReader());
+    }
   }
+
+  void _onReaderPointerUp(PointerUpEvent event) {
+    final downPosition = _readerPointerDownPosition;
+    final downTime = _readerPointerDownTime;
+    final isTap = _activeReaderPointers == 1 &&
+        downPosition != null &&
+        downTime != null &&
+        (event.position - downPosition).distance <= 12 &&
+        event.timeStamp - downTime <= const Duration(milliseconds: 500);
+
+    if (_activeReaderPointers > 0) _activeReaderPointers--;
+    if (_activeReaderPointers == 0) {
+      _readerPointerDownPosition = null;
+      _readerPointerDownTime = null;
+    }
+
+    if (isTap) _toggleControls();
+  }
+
+  void _onReaderPointerCancel(PointerCancelEvent event) {
+    _activeReaderPointers = 0;
+    _readerPointerDownPosition = null;
+    _readerPointerDownTime = null;
+  }
+
+  // ── Theme helpers ──────────────────────────────────────────────────────────
+
+  Color get _screenBg {
+    switch (_themeMode) {
+      case ReaderThemeMode.dark:
+        return AppColors.readerDarkBg;
+      case ReaderThemeMode.sepia:
+        return AppColors.readerSepiaBg;
+      case ReaderThemeMode.light:
+        return AppColors.readerBg;
+    }
+  }
+
+  // ── Progress baca ──────────────────────────────────────────────────────────
+
+  double get _readProgress {
+    if (_totalPages <= 0) return 0.0;
+    return (_furthestPage / _totalPages).clamp(0.0, 1.0);
+  }
+
+  // ── Download ───────────────────────────────────────────────────────────────
 
   Future<void> _handleDownload() async {
     if (!_currentAttachment.bolehUnduh) {
@@ -238,7 +421,11 @@ class _ReaderPageState extends State<ReaderPage> {
         filename: _currentAttachment.namaFile,
       );
 
-      final params = SaveFileDialogParams(sourceFilePath: file.path);
+      final params = SaveFileDialogParams(
+        sourceFilePath: file.path,
+        fileName: file.uri.pathSegments.last,
+        mimeTypesFilter: const ['application/pdf'],
+      );
       final filePath = await FlutterFileDialog.saveFile(params: params);
 
       if (!mounted) return;
@@ -252,9 +439,7 @@ class _ReaderPageState extends State<ReaderPage> {
             action: SnackBarAction(
               label: 'Buka',
               textColor: Colors.white,
-              onPressed: () {
-                OpenFilex.open(filePath);
-              },
+              onPressed: () => OpenFilex.open(filePath),
             ),
           ),
         );
@@ -267,15 +452,30 @@ class _ReaderPageState extends State<ReaderPage> {
         );
       }
     } on ApiException catch (e) {
+      if (e.statusCode == 401) {
+        await AuthService.logoutWithApi();
+        if (mounted) {
+          Navigator.pushAndRemoveUntil(
+            context,
+            MaterialPageRoute(builder: (_) => const LoginPage()),
+            (route) => false,
+          );
+        }
+        return;
+      }
       if (mounted) {
         ScaffoldMessenger.of(context).showSnackBar(
-          SnackBar(content: Text(e.message), backgroundColor: AppColors.rose500),
+          SnackBar(
+              content: Text(e.message),
+              backgroundColor: AppColors.rose500),
         );
       }
     } catch (e) {
       if (mounted) {
         ScaffoldMessenger.of(context).showSnackBar(
-          SnackBar(content: Text('Gagal menyimpan: $e'), backgroundColor: AppColors.rose500),
+          SnackBar(
+              content: Text('Gagal menyimpan: $e'),
+              backgroundColor: AppColors.rose500),
         );
       }
     } finally {
@@ -283,622 +483,658 @@ class _ReaderPageState extends State<ReaderPage> {
     }
   }
 
+  // ── Share ────────────────────────────────────────────────────────��─────────
+
   Future<void> _handleShare() async {
-    if (_pdfBytes != null) {
-      final tempDir = Directory.systemTemp;
-      final file = File('${tempDir.path}/${_currentAttachment.namaFile}');
-      await file.writeAsBytes(_pdfBytes!);
-      await Share.shareXFiles(
-        [XFile(file.path, name: _currentAttachment.namaFile)],
-        text: 'Modul Pembelajaran: ${widget.materiTitle}',
-      );
-    }
+    if (_pdfBytes == null) return;
+    final tempDir = Directory.systemTemp;
+    final file =
+        File('${tempDir.path}/${_currentAttachment.namaFile}');
+    await file.writeAsBytes(_pdfBytes!);
+    await Share.shareXFiles(
+      [XFile(file.path, name: _currentAttachment.namaFile)],
+      text: 'Modul Pembelajaran: ${widget.materiTitle}',
+    );
+  }
+
+  // ── Bottom sheets ──────────────────────────────────────────────────────────
+
+  void _showMenuSheet() {
+    showModalBottomSheet(
+      context: context,
+      backgroundColor: Colors.transparent,
+      builder: (ctx) => Container(
+        decoration: const BoxDecoration(
+          color: Colors.white,
+          borderRadius: BorderRadius.vertical(top: Radius.circular(24)),
+        ),
+        padding: const EdgeInsets.fromLTRB(20, 16, 20, 28),
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Center(
+              child: Container(
+                width: 40,
+                height: 4,
+                decoration: BoxDecoration(
+                  color: AppColors.readerBorder,
+                  borderRadius: BorderRadius.circular(99),
+                ),
+              ),
+            ),
+            const SizedBox(height: 18),
+            const Text(
+              'Opsi Lainnya',
+              style: TextStyle(
+                fontSize: 16,
+                fontWeight: FontWeight.w800,
+                color: AppColors.slate800,
+              ),
+            ),
+            const SizedBox(height: 14),
+            _menuTile(
+              icon: Icons.visibility_off_rounded,
+              label: 'Bersihkan Tampilan',
+              onTap: () {
+                Navigator.pop(ctx);
+                setState(() => _controlsVisible = false);
+              },
+            ),
+            // Bagikan
+            _menuTile(
+              icon: Icons.share_outlined,
+              label: 'Bagikan Dokumen',
+              onTap: () {
+                Navigator.pop(ctx);
+                _handleShare();
+              },
+            ),
+            // Ganti dokumen (hanya jika > 1 attachment)
+            if (widget.attachments.length > 1)
+              _menuTile(
+                icon: Icons.list_alt_rounded,
+                label: 'Ganti Dokumen',
+                onTap: () {
+                  Navigator.pop(ctx);
+                  _showReadingList();
+                },
+              ),
+            // Info modul
+            _menuTile(
+              icon: Icons.info_outline_rounded,
+              label: 'Info Modul',
+              onTap: () {
+                Navigator.pop(ctx);
+                _showModuleInfo();
+              },
+            ),
+            // Arah scroll
+            _menuTile(
+              icon: _isHorizontalScroll
+                  ? Icons.swap_vert_rounded
+                  : Icons.swap_horiz_rounded,
+              label: _isHorizontalScroll
+                  ? 'Ganti ke Scroll Vertikal'
+                  : 'Ganti ke Scroll Horizontal',
+              onTap: () {
+                Navigator.pop(ctx);
+                setState(() => _isHorizontalScroll = !_isHorizontalScroll);
+                _saveHorizontalPref(_isHorizontalScroll);
+              },
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+
+  Widget _menuTile({
+    required IconData icon,
+    required String label,
+    required VoidCallback onTap,
+  }) {
+    return ListTile(
+      contentPadding: EdgeInsets.zero,
+      leading: Container(
+        width: 40,
+        height: 40,
+        decoration: BoxDecoration(
+          color: AppColors.readerHighlight,
+          borderRadius: BorderRadius.circular(10),
+        ),
+        child: Icon(icon, size: 20, color: AppColors.readerAccent),
+      ),
+      title: Text(
+        label,
+        style: const TextStyle(
+          fontSize: 14,
+          fontWeight: FontWeight.w600,
+          color: AppColors.slate800,
+        ),
+      ),
+      onTap: onTap,
+    );
   }
 
   void _showReadingList() {
     showModalBottomSheet(
       context: context,
       backgroundColor: Colors.transparent,
-      builder: (ctx) {
-        return Container(
-          decoration: const BoxDecoration(
-            color: Colors.white,
-            borderRadius: BorderRadius.vertical(top: Radius.circular(24)),
-          ),
-          padding: const EdgeInsets.symmetric(horizontal: 20, vertical: 18),
-          child: Column(
-            mainAxisSize: MainAxisSize.min,
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: [
-              Center(
-                child: Container(
-                  width: 40,
-                  height: 4,
-                  decoration: BoxDecoration(
-                    color: AppColors.slate300,
-                    borderRadius: BorderRadius.circular(4),
-                  ),
+      builder: (ctx) => Container(
+        decoration: const BoxDecoration(
+          color: Colors.white,
+          borderRadius: BorderRadius.vertical(top: Radius.circular(24)),
+        ),
+        padding: const EdgeInsets.fromLTRB(20, 16, 20, 28),
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Center(
+              child: Container(
+                width: 40,
+                height: 4,
+                decoration: BoxDecoration(
+                  color: AppColors.readerBorder,
+                  borderRadius: BorderRadius.circular(99),
                 ),
               ),
-              const SizedBox(height: 16),
-              Row(
-                mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                children: [
-                  const Text(
-                    'Daftar Bacaan',
-                    style: TextStyle(
-                      fontSize: 16,
-                      fontWeight: FontWeight.bold,
-                      color: AppColors.slate900,
-                    ),
-                  ),
-                  Text(
-                    '${widget.attachments.length} Dokumen',
-                    style: const TextStyle(
-                      fontSize: 12,
-                      color: AppColors.slate500,
-                    ),
-                  ),
-                ],
-              ),
-              const SizedBox(height: 14),
-              Flexible(
-                child: ListView.separated(
-                  shrinkWrap: true,
-                  itemCount: widget.attachments.length,
-                  separatorBuilder: (_, _) => const Divider(height: 1),
-                  itemBuilder: (context, index) {
-                    final item = widget.attachments[index];
-                    final isCurrent = item.id == _currentAttachment.id;
-
-                    return ListTile(
-                      contentPadding: EdgeInsets.zero,
-                      leading: Container(
-                        padding: const EdgeInsets.all(8),
-                        decoration: BoxDecoration(
-                          color: isCurrent
-                              ? AppColors.primaryBlue.withValues(alpha: 0.1)
-                              : AppColors.slate100,
-                          borderRadius: BorderRadius.circular(8),
-                        ),
-                        child: Icon(
-                          Icons.picture_as_pdf_outlined,
-                          color: isCurrent ? AppColors.primaryBlue : AppColors.slate600,
-                          size: 20,
-                        ),
-                      ),
-                      title: Text(
-                        item.namaFile,
-                        maxLines: 1,
-                        overflow: TextOverflow.ellipsis,
-                        style: TextStyle(
-                          fontSize: 13,
-                          fontWeight: isCurrent ? FontWeight.bold : FontWeight.w500,
-                          color: isCurrent ? AppColors.primaryBlue : AppColors.slate800,
-                        ),
-                      ),
-                      subtitle: Text(
-                        '${item.ukuranLabel} • ${item.statusLabel}',
-                        style: const TextStyle(fontSize: 11, color: AppColors.slate500),
-                      ),
-                      trailing: isCurrent
-                          ? const Icon(Icons.check, color: AppColors.primaryBlue, size: 18)
-                          : null,
-                      onTap: () {
-                        Navigator.pop(ctx);
-                        if (!isCurrent) {
-                          ReaderService.saveProgressNow(
-                            materiId: widget.materiId,
-                            attachmentId: _currentAttachment.id,
-                            halamanTerakhir: _currentPage,
-                            totalHalaman: _totalPages,
-                          );
-                          setState(() {
-                            _currentAttachment = item;
-                            _currentPage = item.progres?.halamanTerakhir ?? 1;
-                            _isCompletedNotified = item.sudahDibaca;
-                          });
-                          _loadFile();
-                        }
-                      },
-                    );
-                  },
-                ),
-              ),
-            ],
-          ),
-        );
-      },
-    );
-  }
-
-  void _showSettingsSheet() {
-    showModalBottomSheet(
-      context: context,
-      backgroundColor: Colors.transparent,
-      builder: (ctx) {
-        return StatefulBuilder(builder: (context, setSheetState) {
-          return Container(
-            decoration: const BoxDecoration(
-              color: Colors.white,
-              borderRadius: BorderRadius.vertical(top: Radius.circular(24)),
             ),
-            padding: const EdgeInsets.all(20),
-            child: Column(
-              mainAxisSize: MainAxisSize.min,
-              crossAxisAlignment: CrossAxisAlignment.start,
+            const SizedBox(height: 16),
+            Row(
+              mainAxisAlignment: MainAxisAlignment.spaceBetween,
               children: [
-                Center(
-                  child: Container(
-                    width: 40,
-                    height: 4,
-                    decoration: BoxDecoration(
-                      color: AppColors.slate300,
-                      borderRadius: BorderRadius.circular(4),
-                    ),
-                  ),
-                ),
-                const SizedBox(height: 16),
                 const Text(
-                  'Pengaturan Pembaca',
+                  'Daftar Bacaan',
                   style: TextStyle(
                     fontSize: 16,
-                    fontWeight: FontWeight.bold,
-                    color: AppColors.slate900,
+                    fontWeight: FontWeight.w800,
+                    color: AppColors.slate800,
                   ),
                 ),
-                const SizedBox(height: 20),
-                const Text(
-                  'Tema Warna',
-                  style: TextStyle(fontSize: 12, fontWeight: FontWeight.w600, color: AppColors.slate600),
-                ),
-                const SizedBox(height: 10),
-                Row(
-                  children: [
-                    _buildThemeOption(
-                      label: 'Terang',
-                      color: AppColors.slate50,
-                      textColor: AppColors.slate800,
-                      selected: _themeMode == ReaderThemeMode.light,
-                      onTap: () {
-                        setState(() => _themeMode = ReaderThemeMode.light);
-                        setSheetState(() {});
-                        _savePreferences();
-                      },
-                    ),
-                    const SizedBox(width: 10),
-                    _buildThemeOption(
-                      label: 'Sepia',
-                      color: const Color(0xFFFBF0D9),
-                      textColor: const Color(0xFF5F4B32),
-                      selected: _themeMode == ReaderThemeMode.sepia,
-                      onTap: () {
-                        setState(() => _themeMode = ReaderThemeMode.sepia);
-                        setSheetState(() {});
-                        _savePreferences();
-                      },
-                    ),
-                    const SizedBox(width: 10),
-                    _buildThemeOption(
-                      label: 'Gelap',
-                      color: const Color(0xFF1E293B),
-                      textColor: Colors.white,
-                      selected: _themeMode == ReaderThemeMode.dark,
-                      onTap: () {
-                        setState(() => _themeMode = ReaderThemeMode.dark);
-                        setSheetState(() {});
-                        _savePreferences();
-                      },
-                    ),
-                  ],
-                ),
-                const SizedBox(height: 24),
-                SwitchListTile(
-                  contentPadding: EdgeInsets.zero,
-                  title: const Text(
-                    'Arah Geser Horizontal',
-                    style: TextStyle(fontSize: 13, fontWeight: FontWeight.w600, color: AppColors.slate800),
+                Text(
+                  '${widget.attachments.length} Dokumen',
+                  style: const TextStyle(
+                    fontSize: 12,
+                    color: AppColors.slate500,
                   ),
-                  subtitle: const Text(
-                    'Geser ke samping bukan scroll vertikal',
-                    style: TextStyle(fontSize: 11, color: AppColors.slate500),
-                  ),
-                  value: _isHorizontalScroll,
-                  activeThumbColor: AppColors.primaryBlue,
-                  onChanged: (val) {
-                    setState(() => _isHorizontalScroll = val);
-                    setSheetState(() {});
-                    _savePreferences();
-                  },
                 ),
               ],
             ),
-          );
-        });
-      },
-    );
-  }
-
-  Widget _buildThemeOption({
-    required String label,
-    required Color color,
-    required Color textColor,
-    required bool selected,
-    required VoidCallback onTap,
-  }) {
-    return Expanded(
-      child: GestureDetector(
-        onTap: onTap,
-        child: Container(
-          padding: const EdgeInsets.symmetric(vertical: 12),
-          decoration: BoxDecoration(
-            color: color,
-            borderRadius: BorderRadius.circular(12),
-            border: Border.all(
-              color: selected ? AppColors.primaryBlue : AppColors.slate300,
-              width: selected ? 2 : 1,
-            ),
-          ),
-          child: Center(
-            child: Text(
-              label,
-              style: TextStyle(
-                fontSize: 12,
-                fontWeight: FontWeight.bold,
-                color: textColor,
+            const SizedBox(height: 14),
+            Flexible(
+              child: ListView.separated(
+                shrinkWrap: true,
+                itemCount: widget.attachments.length,
+                separatorBuilder: (_, __) =>
+                    const Divider(height: 1, color: AppColors.readerBorder),
+                itemBuilder: (_, index) {
+                  final item = widget.attachments[index];
+                  final isCurrent = item.id == _currentAttachment.id;
+                  return ListTile(
+                    contentPadding: EdgeInsets.zero,
+                    leading: Container(
+                      width: 40,
+                      height: 40,
+                      decoration: BoxDecoration(
+                        color: isCurrent
+                            ? AppColors.readerHighlight
+                            : AppColors.slate100,
+                        borderRadius: BorderRadius.circular(10),
+                      ),
+                      child: Icon(
+                        Icons.picture_as_pdf_outlined,
+                        color: isCurrent
+                            ? AppColors.readerAccent
+                            : AppColors.slate500,
+                        size: 20,
+                      ),
+                    ),
+                    title: Text(
+                      item.namaFile,
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                      style: TextStyle(
+                        fontSize: 13,
+                        fontWeight: isCurrent
+                            ? FontWeight.w700
+                            : FontWeight.w500,
+                        color: isCurrent
+                            ? AppColors.readerAccent
+                            : AppColors.slate800,
+                      ),
+                    ),
+                    subtitle: Text(
+                      '${item.ukuranLabel} • ${item.statusLabel}',
+                      style: const TextStyle(
+                          fontSize: 11, color: AppColors.slate500),
+                    ),
+                    trailing: isCurrent
+                        ? const Icon(Icons.check_rounded,
+                            color: AppColors.readerAccent, size: 18)
+                        : null,
+                    onTap: () {
+                      Navigator.pop(ctx);
+                      if (!isCurrent) {
+                        ReaderService.saveProgressNow(
+                          materiId: widget.materiId,
+                          attachmentId: _currentAttachment.id,
+                          halamanTerakhir: _currentPage,
+                          totalHalaman: _totalPages,
+                        );
+                        setState(() {
+                          _currentAttachment = item;
+                          _currentPage =
+                              item.progres?.halamanTerakhir ?? 1;
+                          _furthestPage = _currentPage;
+                          _isCompletedNotified = item.sudahDibaca;
+                          _bookmarkedPages = {};
+                        });
+                        _loadFile();
+                        _loadBookmarks();
+                      }
+                    },
+                  );
+                },
               ),
             ),
-          ),
+          ],
         ),
       ),
     );
   }
 
-  void _showJumpToPageDialog() {
-    final controller = TextEditingController(text: '$_currentPage');
+  void _showPageListSheet() {
+    showModalBottomSheet(
+      context: context,
+      backgroundColor: Colors.transparent,
+      isScrollControlled: true,
+      builder: (_) => ReaderPageListSheet(
+        currentPage: _currentPage,
+        totalPages: _totalPages,
+        bookmarkedPages: _bookmarkedPages,
+        onPageSelected: _jumpToPage,
+      ),
+    );
+  }
+
+  void _showReadModeSheet() {
+    showModalBottomSheet(
+      context: context,
+      backgroundColor: Colors.transparent,
+      builder: (_) => ReaderReadModeSheet(
+        current: _themeMode,
+        onModeChanged: (mode) {
+          setState(() => _themeMode = mode);
+        },
+      ),
+    );
+  }
+
+  void _showModuleInfo() {
     showDialog(
       context: context,
       builder: (ctx) => AlertDialog(
-        title: const Text('Lompat ke Halaman', style: TextStyle(fontSize: 15, fontWeight: FontWeight.bold)),
-        content: TextField(
-          controller: controller,
-          keyboardType: TextInputType.number,
-          autofocus: true,
-          decoration: InputDecoration(
-            hintText: '1 - $_totalPages',
-            border: const OutlineInputBorder(),
-          ),
+        shape:
+            RoundedRectangleBorder(borderRadius: BorderRadius.circular(20)),
+        title: const Text(
+          'Info Modul',
+          style: TextStyle(
+              fontSize: 16,
+              fontWeight: FontWeight.w800,
+              color: AppColors.slate800),
+        ),
+        content: Column(
+          mainAxisSize: MainAxisSize.min,
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            _infoRow('Modul', widget.materiTitle),
+            if (widget.headerSubtitle.isNotEmpty)
+              _infoRow('Kode', widget.headerSubtitle),
+            _infoRow('File', _currentAttachment.namaFile),
+            _infoRow('Ukuran', _currentAttachment.ukuranLabel),
+            _infoRow('Halaman', '$_totalPages halaman'),
+            _infoRow('Progress',
+                '${(_readProgress * 100).round()}% (hal. $_furthestPage)'),
+          ],
         ),
         actions: [
           TextButton(
             onPressed: () => Navigator.pop(ctx),
-            child: const Text('Batal'),
-          ),
-          ElevatedButton(
-            style: ElevatedButton.styleFrom(backgroundColor: AppColors.primaryBlue),
-            onPressed: () {
-              final page = int.tryParse(controller.text);
-              if (page != null && page >= 1 && page <= _totalPages) {
-                _pdfController.jumpToPage(page);
-              }
-              Navigator.pop(ctx);
-            },
-            child: const Text('Buka', style: TextStyle(color: Colors.white)),
+            child: const Text('Tutup',
+                style: TextStyle(color: AppColors.readerAccent)),
           ),
         ],
       ),
     );
   }
 
+  Widget _infoRow(String label, String value) {
+    return Padding(
+      padding: const EdgeInsets.only(bottom: 8),
+      child: Row(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          SizedBox(
+            width: 72,
+            child: Text(
+              label,
+              style: const TextStyle(
+                  fontSize: 12,
+                  fontWeight: FontWeight.w600,
+                  color: AppColors.slate500),
+            ),
+          ),
+          Expanded(
+            child: Text(
+              value,
+              style: const TextStyle(
+                  fontSize: 12,
+                  fontWeight: FontWeight.w600,
+                  color: AppColors.slate800),
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+
+  void _toggleSearch() {
+    setState(() {
+      _searchBarVisible = !_searchBarVisible;
+      if (!_searchBarVisible) {
+        _searchController.clear();
+        _searchResult.clear();
+      }
+    });
+  }
+
+  void _runSearch(String query) {
+    if (query.trim().isEmpty) {
+      _searchResult.clear();
+      return;
+    }
+    _pdfController.searchText(query.trim());
+  }
+
+  // ── Build ──────────────────────────────────────────────────────────────────
+
   @override
   Widget build(BuildContext context) {
     return Scaffold(
-      backgroundColor: _backgroundColor,
+      backgroundColor: _screenBg,
       body: Stack(
         children: [
-          GestureDetector(
-            onTap: _toggleControls,
-            behavior: HitTestBehavior.translucent,
+      
+          Listener(
+            onPointerDown: _onReaderPointerDown,
+            onPointerMove: _onReaderPointerMove,
+            onPointerUp: _onReaderPointerUp,
+            onPointerCancel: _onReaderPointerCancel,
             child: _buildReaderBody(),
           ),
+          
+// ── Zona tap kiri (toggle controls) ──────────────────────────────────
+Positioned(
+  top: 0,
+  bottom: 0,
+  left: 0,
+  width: 44,
+  child: GestureDetector(
+    onTap: _toggleControls,
+    behavior: HitTestBehavior.translucent,
+    child: const SizedBox.expand(),
+  ),
+),
 
-          // Top App Bar
+// ── Zona tap kanan (toggle controls) ─────────────────────────────────
+Positioned(
+  top: 0,
+  bottom: 0,
+  right: 0,
+  width: 44,
+  child: GestureDetector(
+    onTap: _toggleControls,
+    behavior: HitTestBehavior.translucent,
+    child: const SizedBox.expand(),
+  ),
+),
+
+          // ── Header (slide atas) ────────────────────────────────────────
           Positioned(
             top: 0,
             left: 0,
             right: 0,
             child: AnimatedSlide(
-              duration: const Duration(milliseconds: 250),
-              offset: _controlsVisible ? Offset.zero : const Offset(0, -1),
+              duration: const Duration(milliseconds: 220),
+              offset: _controlsVisible
+                  ? Offset.zero
+                  : const Offset(0, -1),
               curve: Curves.easeInOut,
-              child: _buildSlimAppBar(),
+              child: AnimatedOpacity(
+                duration: const Duration(milliseconds: 220),
+                opacity: _controlsVisible ? 1.0 : 0.0,
+                child: Column(
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    ReaderHeader(
+                      subtitle: widget.headerSubtitle.isNotEmpty
+                          ? widget.headerSubtitle
+                          : widget.materiTitle,
+                      title: widget.headerSubtitle.isNotEmpty
+                          ? widget.materiTitle
+                          : _currentAttachment.namaFile,
+                      onBack: () => Navigator.pop(context),
+                      onMenuTap: _showMenuSheet,
+                    ),
+                    // Progress bar hanya tampil setelah PDF dimuat
+                    if (!_isLoading && _pdfBytes != null)
+                      ReaderProgressBar(progress: _readProgress),
+                    // Search bar (opsional)
+                    if (_searchBarVisible) _buildSearchBar(),
+                  ],
+                ),
+              ),
             ),
           ),
 
-          // Docked Bottom Controls matching Image 2
-          Positioned(
-            bottom: 0,
-            left: 0,
-            right: 0,
-            child: AnimatedSlide(
-              duration: const Duration(milliseconds: 250),
-              offset: _controlsVisible ? Offset.zero : const Offset(0, 1),
-              curve: Curves.easeInOut,
-              child: _buildBottomControls(),
+          // ── Floating toolbar (slide bawah) ─────────────────────────────
+          if (!_isLoading && _pdfBytes != null && _errorMessage == null)
+            Positioned(
+              bottom: 0,
+              left: 0,
+              right: 0,
+              child: AnimatedSlide(
+                duration: const Duration(milliseconds: 220),
+                offset: _controlsVisible
+                    ? Offset.zero
+                    : const Offset(0, 1),
+                curve: Curves.easeInOut,
+                child: AnimatedOpacity(
+                  duration: const Duration(milliseconds: 220),
+                  opacity: _controlsVisible ? 1.0 : 0.0,
+                  child: ReaderFloatingToolbar(
+                    currentPage: _currentPage,
+                    totalPages: _totalPages,
+                    onPageChanged: _jumpToPage,
+                    isBookmarked: _currentPageBookmarked,
+                    canDownload: _currentAttachment.bolehUnduh,
+                    isExporting: _isExporting,
+                    onPageListTap: _showPageListSheet,
+                    onSearchTap: _toggleSearch,
+                    onBookmarkTap: _toggleBookmark,
+                    onReadModeTap: _showReadModeSheet,
+                    onDownloadTap: _handleDownload,
+                  ),
+                ),
+              ),
             ),
-          ),
         ],
       ),
     );
   }
 
-  Widget _buildSlimAppBar() {
+  // ── Search bar widget ──────────────────────────────────────────────────────
+
+  Widget _buildSearchBar() {
     return Container(
-      padding: EdgeInsets.only(
-        top: MediaQuery.of(context).padding.top + 6,
-        bottom: 10,
-        left: 8,
-        right: 12,
-      ),
-      decoration: const BoxDecoration(
-        color: Color(0xFF1E6E8C),
+      margin: const EdgeInsets.fromLTRB(16, 0, 16, 8),
+      decoration: BoxDecoration(
+        color: Colors.white,
+        borderRadius: BorderRadius.circular(14),
+        border: Border.all(color: AppColors.readerBorder),
         boxShadow: [
           BoxShadow(
-            color: Colors.black26,
-            blurRadius: 8,
-            offset: Offset(0, 2),
+            color: Colors.black.withValues(alpha: 0.06),
+            blurRadius: 12,
+            offset: const Offset(0, 4),
           ),
         ],
       ),
       child: Row(
         children: [
-          IconButton(
-            icon: const Icon(Icons.arrow_back, color: Colors.white),
-            onPressed: () => Navigator.pop(context),
-          ),
-          const SizedBox(width: 4),
+          const SizedBox(width: 12),
+          const Icon(Icons.search_rounded,
+              color: AppColors.readerAccent, size: 20),
+          const SizedBox(width: 8),
           Expanded(
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              mainAxisSize: MainAxisSize.min,
-              children: [
-                Text(
-                  widget.materiTitle,
-                  maxLines: 1,
-                  overflow: TextOverflow.ellipsis,
-                  style: const TextStyle(
-                    fontSize: 16,
-                    fontWeight: FontWeight.bold,
-                    color: Colors.white,
-                  ),
-                ),
-                if (widget.attachments.length > 1)
-                  Text(
-                    _currentAttachment.namaFile,
-                    maxLines: 1,
-                    overflow: TextOverflow.ellipsis,
-                    style: TextStyle(
-                      fontSize: 11,
-                      color: Colors.white.withValues(alpha: 0.8),
-                    ),
-                  ),
-              ],
+            child: TextField(
+              controller: _searchController,
+              autofocus: true,
+              onSubmitted: _runSearch,
+              onChanged: (v) {
+                if (v.isEmpty) _searchResult.clear();
+              },
+              decoration: const InputDecoration(
+                hintText: 'Cari teks dalam dokumen...',
+                hintStyle: TextStyle(
+                    fontSize: 13, color: AppColors.slate400),
+                border: InputBorder.none,
+                isDense: true,
+                contentPadding:
+                    EdgeInsets.symmetric(vertical: 12),
+              ),
+              style: const TextStyle(
+                  fontSize: 13,
+                  color: AppColors.slate800,
+                  fontWeight: FontWeight.w500),
             ),
           ),
-          if (widget.attachments.length > 1)
-            IconButton(
-              icon: const Icon(Icons.list_alt_rounded, size: 20, color: Colors.white),
-              tooltip: 'Daftar Bacaan',
-              onPressed: _showReadingList,
-            ),
           IconButton(
-            icon: const Icon(Icons.tune_rounded, size: 20, color: Colors.white),
-            tooltip: 'Pengaturan',
-            onPressed: _showSettingsSheet,
-          ),
-          if (_currentAttachment.bolehUnduh)
-            IconButton(
-              icon: _isExporting
-                  ? const SizedBox(
-                      width: 16,
-                      height: 16,
-                      child: CircularProgressIndicator(strokeWidth: 2, color: Colors.white),
-                    )
-                  : const Icon(Icons.download_rounded, size: 20, color: Colors.white),
-              tooltip: 'Unduh Dokumen',
-              onPressed: _isExporting ? null : _handleDownload,
-            ),
-          IconButton(
-            icon: const Icon(Icons.share_outlined, size: 20, color: Colors.white),
-            tooltip: 'Bagikan',
-            onPressed: _handleShare,
+            icon: const Icon(Icons.close_rounded,
+                size: 18, color: AppColors.slate500),
+            onPressed: _toggleSearch,
+            tooltip: 'Tutup pencarian',
           ),
         ],
       ),
     );
   }
 
-  Widget _buildBottomControls() {
-    if (_isLoading || _errorMessage != null || _pdfBytes == null) {
-      return const SizedBox.shrink();
-    }
-
-    final isDark = _themeMode == ReaderThemeMode.dark;
-
-    return Container(
-      width: double.infinity,
-      decoration: BoxDecoration(
-        color: isDark ? const Color(0xFF1E293B) : Colors.white,
-        borderRadius: const BorderRadius.vertical(top: Radius.circular(22)),
-        boxShadow: [
-          BoxShadow(
-            color: Colors.black.withValues(alpha: 0.15),
-            blurRadius: 16,
-            offset: const Offset(0, -3),
-          ),
-        ],
-      ),
-      padding: EdgeInsets.only(
-        top: 10,
-        bottom: MediaQuery.of(context).padding.bottom + 8,
-        left: 20,
-        right: 20,
-      ),
-      child: Column(
-        mainAxisSize: MainAxisSize.min,
-        children: [
-          // Drag handle pill seperti pada Gambar 2
-          Center(
-            child: Container(
-              width: 44,
-              height: 4.5,
-              decoration: BoxDecoration(
-                color: isDark ? Colors.grey.shade600 : Colors.grey.shade400,
-                borderRadius: BorderRadius.circular(3),
-              ),
-            ),
-          ),
-          const SizedBox(height: 10),
-          Row(
-            mainAxisAlignment: MainAxisAlignment.spaceBetween,
-            children: [
-              IconButton(
-                icon: const Icon(Icons.arrow_back),
-                iconSize: 24,
-                color: _currentPage > 1
-                    ? (isDark ? Colors.white : const Color(0xFF1E293B))
-                    : (isDark ? Colors.grey.shade700 : Colors.grey.shade300),
-                onPressed: _currentPage > 1 ? () => _pdfController.previousPage() : null,
-              ),
-              InkWell(
-                onTap: _showJumpToPageDialog,
-                borderRadius: BorderRadius.circular(8),
-                child: Padding(
-                  padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 8),
-                  child: Text(
-                    'Halaman $_currentPage / $_totalPages',
-                    style: TextStyle(
-                      fontSize: 15,
-                      fontWeight: FontWeight.w600,
-                      color: isDark ? Colors.white : const Color(0xFF1E293B),
-                    ),
-                  ),
-                ),
-              ),
-              IconButton(
-                icon: const Icon(Icons.arrow_forward),
-                iconSize: 24,
-                color: _currentPage < _totalPages
-                    ? (isDark ? Colors.white : const Color(0xFF1E293B))
-                    : (isDark ? Colors.grey.shade700 : Colors.grey.shade300),
-                onPressed: _currentPage < _totalPages ? () => _pdfController.nextPage() : null,
-              ),
-            ],
-          ),
-        ],
-      ),
-    );
-  }
+  // ── PDF viewer / skeleton / error ──────────────────────────────────────────
 
   Widget _buildReaderBody() {
+    // Loading state → skeleton
     if (_isLoading) {
-      return Center(
+      return ReaderSkeletonLoading(downloadPercent: _downloadPercent);
+    }
+
+    // Error state
+    if (_errorMessage != null || _pdfBytes == null) {
+      return _buildErrorView();
+    }
+
+    // PDF viewer — kartu putih dengan margin horizontal 28
+    return Padding(
+      padding: const EdgeInsets.symmetric(horizontal: 0),
+      child: SfPdfViewer.memory(
+        _pdfBytes!,
+        key: ValueKey(
+            'pdf_${_currentAttachment.id}_${_pdfBytes?.length}'),
+        controller: _pdfController,
+        scrollDirection: _isHorizontalScroll
+            ? PdfScrollDirection.horizontal
+            : PdfScrollDirection.vertical,
+        pageLayoutMode: _isHorizontalScroll
+            ? PdfPageLayoutMode.single
+            : PdfPageLayoutMode.continuous,
+        canShowScrollHead: false,
+        canShowScrollStatus: false,
+        // Margin horizontal pada setiap halaman diterapkan via
+        // pageSpacing; kartu putih ditambahkan via pageDecoration
+        pageSpacing: 12,
+        onDocumentLoaded: (details) {
+          setState(() {
+            _totalPages = details.document.pages.count;
+          });
+          final target = (_isRefreshingFile
+                  ? _pageToRestoreAfterRefresh ?? _currentPage
+                  : _currentAttachment.progres?.halamanTerakhir ?? 1)
+              .clamp(1, _totalPages);
+          _isRefreshingFile = false;
+          _pageToRestoreAfterRefresh = null;
+          if (target > 1) _pdfController.jumpToPage(target);
+        },
+        onDocumentLoadFailed: (details) {
+          if (!mounted) return;
+          setState(() {
+            _errorMessage =
+                'Gagal menampilkan PDF: ${details.description}';
+          });
+        },
+        onPageChanged: (details) {
+          _onPageChanged(details.newPageNumber);
+          
+        },
+      ),
+    );
+  }
+
+  Widget _buildErrorView() {
+    return Center(
+      child: Padding(
+        padding: const EdgeInsets.all(28),
         child: Column(
           mainAxisSize: MainAxisSize.min,
           children: [
             Container(
-              padding: const EdgeInsets.all(16),
+              width: 72,
+              height: 72,
               decoration: BoxDecoration(
-                color: AppColors.primaryBlue.withValues(alpha: 0.1),
+                color: AppColors.rose500.withValues(alpha: 0.08),
                 shape: BoxShape.circle,
               ),
-              child: const Icon(Icons.picture_as_pdf, color: AppColors.primaryBlue, size: 36),
+              child: const Icon(Icons.error_outline_rounded,
+                  size: 36, color: AppColors.rose500),
             ),
             const SizedBox(height: 16),
             Text(
-              'Memuat Dokumen (${(_downloadPercent * 100).toInt()}%)',
-              style: TextStyle(
-                fontSize: 14,
-                fontWeight: FontWeight.w600,
-                color: _textColor,
-              ),
+              _errorMessage ?? 'Gagal membuka PDF.',
+              textAlign: TextAlign.center,
+              style: const TextStyle(
+                  fontSize: 13,
+                  color: AppColors.slate700,
+                  height: 1.5),
             ),
-            const SizedBox(height: 10),
-            SizedBox(
-              width: 140,
-              child: LinearProgressIndicator(
-                value: _downloadPercent > 0 ? _downloadPercent : null,
-                backgroundColor: AppColors.slate200,
-                color: AppColors.primaryBlue,
-                borderRadius: BorderRadius.circular(4),
+            const SizedBox(height: 20),
+            ElevatedButton.icon(
+              style: ElevatedButton.styleFrom(
+                backgroundColor: AppColors.readerAccent,
+                foregroundColor: Colors.white,
+                shape: RoundedRectangleBorder(
+                    borderRadius: BorderRadius.circular(14)),
+                padding: const EdgeInsets.symmetric(
+                    horizontal: 24, vertical: 12),
               ),
+              onPressed: _loadFile,
+              icon: const Icon(Icons.refresh_rounded, size: 18),
+              label: const Text('Coba Lagi',
+                  style: TextStyle(fontWeight: FontWeight.w700)),
             ),
           ],
         ),
-      );
-    }
-
-    if (_errorMessage != null || _pdfBytes == null) {
-      return Center(
-        child: Padding(
-          padding: const EdgeInsets.all(24),
-          child: Column(
-            mainAxisSize: MainAxisSize.min,
-            children: [
-              const Icon(Icons.error_outline_rounded, size: 48, color: AppColors.rose500),
-              const SizedBox(height: 12),
-              Text(
-                _errorMessage ?? 'Gagal membuka PDF.',
-                textAlign: TextAlign.center,
-                style: const TextStyle(fontSize: 13, color: AppColors.slate700),
-              ),
-              const SizedBox(height: 16),
-              ElevatedButton.icon(
-                style: ElevatedButton.styleFrom(
-                  backgroundColor: AppColors.primaryBlue,
-                  foregroundColor: Colors.white,
-                  shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(10)),
-                ),
-                onPressed: _loadFile,
-                icon: const Icon(Icons.refresh, size: 16),
-                label: const Text('Coba Lagi'),
-              ),
-            ],
-          ),
-        ),
-      );
-    }
-
-    return SfPdfViewer.memory(
-      _pdfBytes!,
-      key: ValueKey('pdf_${_currentAttachment.id}_${_pdfBytes?.length}'),
-      controller: _pdfController,
-      scrollDirection: _isHorizontalScroll
-          ? PdfScrollDirection.horizontal
-          : PdfScrollDirection.vertical,
-      pageLayoutMode: _isHorizontalScroll
-          ? PdfPageLayoutMode.single
-          : PdfPageLayoutMode.continuous,
-      canShowScrollHead: false,
-      canShowScrollStatus: false,
-      onDocumentLoaded: (details) {
-        setState(() {
-          _totalPages = details.document.pages.count;
-        });
-        final target = (_currentAttachment.progres?.halamanTerakhir ?? 1).clamp(1, _totalPages);
-        if (target > 1) {
-          _pdfController.jumpToPage(target);
-        }
-      },
-      onDocumentLoadFailed: (PdfDocumentLoadFailedDetails details) {
-        if (!mounted) return;
-        setState(() {
-          _errorMessage = 'Gagal menampilkan PDF: ${details.description}';
-        });
-      },
-      onPageChanged: (details) {
-        _onPageChanged(details.newPageNumber);
-      },
+      ),
     );
   }
 }

@@ -1,5 +1,5 @@
 import 'package:flutter/material.dart';
-import '../theme/app_colors.dart';
+
 import '../widgets/auth_header.dart';
 import '../services/auth_service.dart';
 import '../services/api_service.dart';
@@ -17,7 +17,8 @@ class _RegisterPageState extends State<RegisterPage> {
   final TextEditingController nameController = TextEditingController();
   final TextEditingController emailController = TextEditingController();
   final TextEditingController passwordController = TextEditingController();
-  final TextEditingController confirmPasswordController = TextEditingController();
+  final TextEditingController confirmPasswordController =
+      TextEditingController();
   final TextEditingController kelasController = TextEditingController();
   final TextEditingController noHpController = TextEditingController();
   bool isPasswordVisible = false;
@@ -90,7 +91,7 @@ class _RegisterPageState extends State<RegisterPage> {
       ScaffoldMessenger.of(context).showSnackBar(
         SnackBar(
           content: Text('Registrasi berhasil! Selamat datang, ${user.name}!'),
-          backgroundColor: AppColors.emerald700,
+          backgroundColor: Theme.of(context).colorScheme.tertiary,
           duration: const Duration(seconds: 3),
         ),
       );
@@ -127,7 +128,7 @@ class _RegisterPageState extends State<RegisterPage> {
     ScaffoldMessenger.of(context).showSnackBar(
       SnackBar(
         content: Text(message),
-        backgroundColor: Colors.red.shade700,
+        backgroundColor: Theme.of(context).colorScheme.error,
         duration: const Duration(seconds: 4),
       ),
     );
@@ -135,13 +136,12 @@ class _RegisterPageState extends State<RegisterPage> {
 
   @override
   Widget build(BuildContext context) {
+    final scheme = Theme.of(context).colorScheme;
     return Scaffold(
-      backgroundColor: AppColors.backgroundColor,
+      backgroundColor: scheme.surfaceContainerLowest,
       body: Stack(
         children: [
-          const Positioned.fill(
-            child: LightBackgroundBubbles(),
-          ),
+          const Positioned.fill(child: LightBackgroundBubbles()),
           SingleChildScrollView(
             child: Column(
               children: [
@@ -157,31 +157,31 @@ class _RegisterPageState extends State<RegisterPage> {
                           crossAxisAlignment: CrossAxisAlignment.stretch,
                           children: [
                             Card(
-                              elevation: 4,
-                              shadowColor: Colors.black12,
+                              elevation: 1,
+                              shadowColor: scheme.shadow.withValues(alpha: 0.1),
                               shape: RoundedRectangleBorder(
                                 borderRadius: BorderRadius.circular(20),
                               ),
-                              color: Colors.white,
+                              color: scheme.surfaceContainerLow,
                               child: Padding(
                                 padding: const EdgeInsets.all(24.0),
                                 child: Column(
                                   crossAxisAlignment: CrossAxisAlignment.start,
                                   children: [
-                                    const Text(
+                                    Text(
                                       'Daftar Akun Siswa',
                                       style: TextStyle(
                                         fontSize: 24,
                                         fontWeight: FontWeight.bold,
-                                        color: AppColors.headingColor,
+                                        color: scheme.onSurface,
                                       ),
                                     ),
                                     const SizedBox(height: 8),
-                                    const Text(
+                                    Text(
                                       'Silakan lengkapi data untuk mendaftar akun baru.',
                                       style: TextStyle(
                                         fontSize: 14,
-                                        color: AppColors.subtitleColor,
+                                        color: scheme.onSurfaceVariant,
                                       ),
                                     ),
                                     const SizedBox(height: 24),
@@ -237,7 +237,10 @@ class _RegisterPageState extends State<RegisterPage> {
                                       icon: Icons.lock_outline,
                                       isPassword: true,
                                       isPasswordVisible: isPasswordVisible,
-                                      onToggleVisibility: () => setState(() => isPasswordVisible = !isPasswordVisible),
+                                      onToggleVisibility: () => setState(
+                                        () => isPasswordVisible =
+                                            !isPasswordVisible,
+                                      ),
                                     ),
                                     const SizedBox(height: 16),
 
@@ -249,8 +252,12 @@ class _RegisterPageState extends State<RegisterPage> {
                                       hint: 'Ulangi kata sandi',
                                       icon: Icons.lock_outline,
                                       isPassword: true,
-                                      isPasswordVisible: isConfirmPasswordVisible,
-                                      onToggleVisibility: () => setState(() => isConfirmPasswordVisible = !isConfirmPasswordVisible),
+                                      isPasswordVisible:
+                                          isConfirmPasswordVisible,
+                                      onToggleVisibility: () => setState(
+                                        () => isConfirmPasswordVisible =
+                                            !isConfirmPasswordVisible,
+                                      ),
                                     ),
                                     const SizedBox(height: 24),
 
@@ -259,28 +266,40 @@ class _RegisterPageState extends State<RegisterPage> {
                                       width: double.infinity,
                                       height: 50,
                                       child: ElevatedButton(
-                                        onPressed: isLoading ? null : _triggerRegister,
+                                        onPressed: isLoading
+                                            ? null
+                                            : _triggerRegister,
                                         style: ElevatedButton.styleFrom(
-                                          backgroundColor: AppColors.primaryBlue,
-                                          foregroundColor: Colors.white,
+                                          backgroundColor: scheme.primary,
+                                          foregroundColor: scheme.onPrimary,
                                           shape: RoundedRectangleBorder(
-                                            borderRadius: BorderRadius.circular(12),
+                                            borderRadius: BorderRadius.circular(
+                                              12,
+                                            ),
                                           ),
                                           elevation: 0,
-                                          disabledBackgroundColor: AppColors.primaryBlue.withValues(alpha: 0.6),
+                                          disabledBackgroundColor: scheme
+                                              .primary
+                                              .withValues(alpha: 0.6),
                                         ),
                                         child: isLoading
-                                            ? const SizedBox(
+                                            ? SizedBox(
                                                 width: 24,
                                                 height: 24,
                                                 child: CircularProgressIndicator(
                                                   strokeWidth: 2.5,
-                                                  valueColor: AlwaysStoppedAnimation<Color>(Colors.white),
+                                                  valueColor:
+                                                      AlwaysStoppedAnimation<
+                                                        Color
+                                                      >(scheme.onPrimary),
                                                 ),
                                               )
                                             : const Text(
                                                 'Daftar',
-                                                style: TextStyle(fontSize: 16, fontWeight: FontWeight.bold),
+                                                style: TextStyle(
+                                                  fontSize: 16,
+                                                  fontWeight: FontWeight.bold,
+                                                ),
                                               ),
                                       ),
                                     ),
@@ -292,14 +311,27 @@ class _RegisterPageState extends State<RegisterPage> {
                             Row(
                               mainAxisAlignment: MainAxisAlignment.center,
                               children: [
-                                const Text('Sudah punya akun? ', style: TextStyle(color: AppColors.subtitleColor)),
+                                Text(
+                                  'Sudah punya akun? ',
+                                  style: TextStyle(
+                                    color: scheme.onSurfaceVariant,
+                                  ),
+                                ),
                                 GestureDetector(
                                   onTap: () {
-                                    Navigator.pushReplacement(context, MaterialPageRoute(builder: (_) => const LoginPage()));
+                                    Navigator.pushReplacement(
+                                      context,
+                                      MaterialPageRoute(
+                                        builder: (_) => const LoginPage(),
+                                      ),
+                                    );
                                   },
-                                  child: const Text(
+                                  child: Text(
                                     'Masuk',
-                                    style: TextStyle(color: AppColors.primaryBlue, fontWeight: FontWeight.bold),
+                                    style: TextStyle(
+                                      color: scheme.primary,
+                                      fontWeight: FontWeight.bold,
+                                    ),
                                   ),
                                 ),
                               ],
@@ -322,10 +354,10 @@ class _RegisterPageState extends State<RegisterPage> {
   Widget _buildLabel(String text) {
     return Text(
       text,
-      style: const TextStyle(
+      style: TextStyle(
         fontSize: 14,
         fontWeight: FontWeight.w600,
-        color: AppColors.headingColor,
+        color: Theme.of(context).colorScheme.onSurface,
       ),
     );
   }
@@ -339,38 +371,39 @@ class _RegisterPageState extends State<RegisterPage> {
     VoidCallback? onToggleVisibility,
     TextInputType? keyboardType,
   }) {
+    final scheme = Theme.of(context).colorScheme;
     return TextField(
       controller: controller,
       obscureText: isPassword && !isPasswordVisible,
       keyboardType: keyboardType,
       decoration: InputDecoration(
         hintText: hint,
-        hintStyle: const TextStyle(color: AppColors.subtitleColor, fontSize: 14),
-        prefixIcon: Icon(icon, color: AppColors.subtitleColor, size: 20),
+        hintStyle: TextStyle(color: scheme.onSurfaceVariant, fontSize: 14),
+        prefixIcon: Icon(icon, color: scheme.onSurfaceVariant, size: 20),
         suffixIcon: isPassword
             ? IconButton(
                 icon: Icon(
                   isPasswordVisible ? Icons.visibility_off : Icons.visibility,
-                  color: AppColors.subtitleColor,
+                  color: scheme.onSurfaceVariant,
                   size: 20,
                 ),
                 onPressed: onToggleVisibility,
               )
             : null,
         filled: true,
-        fillColor: Colors.white,
+        fillColor: scheme.surfaceContainerHigh,
         contentPadding: const EdgeInsets.symmetric(vertical: 16),
         border: OutlineInputBorder(
           borderRadius: BorderRadius.circular(12),
-          borderSide: const BorderSide(color: Color(0xFFE2E8F0)),
+          borderSide: BorderSide(color: scheme.outlineVariant),
         ),
         enabledBorder: OutlineInputBorder(
           borderRadius: BorderRadius.circular(12),
-          borderSide: const BorderSide(color: Color(0xFFE2E8F0)),
+          borderSide: BorderSide(color: scheme.outlineVariant),
         ),
         focusedBorder: OutlineInputBorder(
           borderRadius: BorderRadius.circular(12),
-          borderSide: const BorderSide(color: AppColors.primaryBlue, width: 1.5),
+          borderSide: BorderSide(color: scheme.primary, width: 1.5),
         ),
       ),
     );

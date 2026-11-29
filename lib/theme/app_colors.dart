@@ -27,6 +27,16 @@ class AppColors {
   static const slate800 = Color(0xFF1E293B);
   static const slate900 = Color(0xFF0F172A);
 
+  static const quizCanvas = Color(0xFFDCE8F5);
+  static const quizSurface = Color(0xFFF0F6FC);
+  static const quizOptionSurface = Color(0xFFE8F1FA);
+  static const quizBorder = Color(0xFFB7CBDD);
+  static const quizChrome = Color(0xFF102E46);
+  static const quizChromeMuted = Color(0xFF24465F);
+  static const quizDisabledAction = Color(0xFF36546B);
+  static const quizDisabledActionText = Color(0xFFCFDCE7);
+  static const quizWarningSurface = Color(0xFF5D2938);
+
   static const emerald50 = Color(0xFFECFDF5);
   static const emerald200 = Color(0xFFA7F3D0);
   static const emerald300 = Color(0xFF6EE7B7);
@@ -53,38 +63,58 @@ class AppColors {
   static const rose400 = Color(0xFFFB7185);
   static const rose500 = Color(0xFFF43F5E);
 
+  // ── Reader / PDF Viewer tokens ──────────────────────────────────────────
+  /// Aksen utama reader (teal brand)
+  static const readerAccent = Color(0xFF1E6E8C);
+
+  /// Latar layar reader (biru-teal sangat muda)
+  static const readerBg = Color(0xFFEEF6FA);
+
+  /// Border dan track progress
+  static const readerBorder = Color(0xFFD3E3EB);
+
+  /// Highlight / placeholder lembut
+  static const readerHighlight = Color(0xFFDCEFF6);
+
+  /// Toolbar bawah melayang
+  static const readerToolbarBg = Color(0xFF1E293B);
+
+  /// Latar sepia
+  static const readerSepiaBg = Color(0xFFFBF0D9);
+
+  /// Teks sepia
+  static const readerSepiaText = Color(0xFF5F4B32);
+
+  /// Latar gelap
+  static const readerDarkBg = Color(0xFF1A2332);
+
   /// Helper untuk warna teks utama yang adaptif terhadap mode cerah / gelap
   static Color textPrimary(BuildContext context) {
-    return Theme.of(context).brightness == Brightness.dark
-        ? const Color(0xFFF8FAFC)
-        : AppColors.slate900;
+    return Theme.of(context).colorScheme.onSurface;
   }
 
   /// Helper untuk warna teks sekunder yang adaptif
   static Color textSecondary(BuildContext context) {
-    return Theme.of(context).brightness == Brightness.dark
-        ? const Color(0xFF94A3B8)
-        : AppColors.slate600;
+    return Theme.of(context).colorScheme.onSurfaceVariant;
   }
 
   /// Helper untuk warna teks redup / muted yang adaptif
   static Color textMuted(BuildContext context) {
-    return Theme.of(context).brightness == Brightness.dark
-        ? const Color(0xFF64748B)
-        : AppColors.slate400;
+    return Theme.of(context).colorScheme.onSurfaceVariant;
   }
 
   /// Helper untuk background kartu yang adaptif
   static Color cardBackground(BuildContext context) {
-    return Theme.of(context).brightness == Brightness.dark
-        ? const Color(0xFF1E293B)
-        : Colors.white;
+    return Theme.of(context).colorScheme.surfaceContainerLow;
   }
 
   /// Helper untuk border kartu yang adaptif
   static Color cardBorder(BuildContext context) {
-    return Theme.of(context).brightness == Brightness.dark
-        ? const Color(0xFF334155)
-        : AppColors.slate200;
+    return Theme.of(context).colorScheme.outlineVariant;
+  }
+
+  static Color fieldBackground(BuildContext context, {required bool readOnly}) {
+    final scheme = Theme.of(context).colorScheme;
+    return readOnly ? scheme.surfaceContainerLow : scheme.surfaceContainerHigh;
   }
 }

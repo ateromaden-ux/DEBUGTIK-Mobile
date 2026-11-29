@@ -46,7 +46,7 @@ Tabel `progress_belajar` dan `riwayat_nilai` kini menggunakan arsitektur **Polym
 
 ## 3. Checklist Integrasi Mobile Flutter
 
-- [x] **Base URL Dinamis:** Dikonfigurasi di `lib/config/app_config.dart` (`--dart-define=API_BASE_URL=...`, default: `http://10.0.2.2:8000/api`).
+- [x] **Base URL Dinamis:** Default mengarah ke API hosting `https://debugtik.my.id/api`; untuk development lokal gunakan `--dart-define=API_BASE_URL=...`.
 - [x] **Timeout & Error Handling:** `ApiService` dilengkapi timeout 15 detik, menangkap `SocketException` & `TimeoutException` menjadi `ApiException` berbahasa Indonesia.
 - [x] **Global 401 Handler:** Redirect otomatis ke `LoginPage` via `navigatorKey` global dengan membersihkan token lokal via `AuthService.clearLocalSession()` dan flag pencegah recursive redirect loop.
 - [x] **No Fake Offline Mode:** Login offline palsu dinonaktifkan (`allowAnyOfflineLogin = false`), fallback submit offline dihilangkan agar data tidak palsu.

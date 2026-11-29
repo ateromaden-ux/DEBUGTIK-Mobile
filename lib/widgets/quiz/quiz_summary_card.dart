@@ -10,13 +10,17 @@ class GuruInfo {
   final String name;
   final String mataPelajaran;
 
-  const GuruInfo({required this.id, required this.name, required this.mataPelajaran});
+  const GuruInfo({
+    required this.id,
+    required this.name,
+    required this.mataPelajaran,
+  });
 
   factory GuruInfo.fromJson(Map<String, dynamic> json) => GuruInfo(
-        id: json['id'] as int,
-        name: json['name'] as String? ?? '',
-        mataPelajaran: json['mata_pelajaran'] as String? ?? '',
-      );
+    id: json['id'] as int,
+    name: json['name'] as String? ?? '',
+    mataPelajaran: json['mata_pelajaran'] as String? ?? '',
+  );
 }
 
 /// Data rekap kuis dari API.
@@ -36,21 +40,24 @@ class QuizRekapData {
   });
 
   factory QuizRekapData.fromJson(Map<String, dynamic> json) => QuizRekapData(
-        skorRerata: (json['skor_rerata'] as num?)?.toDouble() ?? 0,
-        tuntasKuis: json['tuntas_kuis'] as int? ?? 0,
-        totalKuis: json['total_kuis'] as int? ?? 0,
-        hariStreak: json['hari_streak'] as int? ?? 0,
-        guruList: (json['guru_list'] as List<dynamic>?)
-                ?.map((e) => GuruInfo.fromJson(e as Map<String, dynamic>))
-                .toList() ??
-            [],
-      );
+    skorRerata: (json['skor_rerata'] as num?)?.toDouble() ?? 0,
+    tuntasKuis: json['tuntas_kuis'] as int? ?? 0,
+    totalKuis: json['total_kuis'] as int? ?? 0,
+    hariStreak: json['hari_streak'] as int? ?? 0,
+    guruList:
+        (json['guru_list'] as List<dynamic>?)
+            ?.map((e) => GuruInfo.fromJson(e as Map<String, dynamic>))
+            .toList() ??
+        [],
+  );
 }
 
 /// Kartu ringkasan kuis dengan dropdown pemilihan guru.
 /// Tanpa LIVE SYNC, tanpa semester, tanpa "Sinkron dengan".
 class QuizSummaryCard extends StatefulWidget {
-  const QuizSummaryCard({super.key});
+  final ValueChanged<int?>? onGuruChanged;
+
+  const QuizSummaryCard({super.key, this.onGuruChanged});
 
   @override
   State<QuizSummaryCard> createState() => QuizSummaryCardState();
@@ -76,7 +83,9 @@ class QuizSummaryCardState extends State<QuizSummaryCard> {
 
     try {
       final token = await AuthService.getToken();
-      final queryParam = _selectedGuruId != null ? '?guru_id=$_selectedGuruId' : '';
+      final queryParam = _selectedGuruId != null
+          ? '?guru_id=$_selectedGuruId'
+          : '';
       final res = await ApiService.get('/kuis/rekap$queryParam', token: token);
       final data = res['data'] as Map<String, dynamic>;
 
@@ -112,7 +121,12 @@ class QuizSummaryCardState extends State<QuizSummaryCard> {
         decoration: BoxDecoration(
           color: Colors.white,
           borderRadius: BorderRadius.circular(16),
-          boxShadow: [BoxShadow(color: Colors.black.withValues(alpha: 0.04), blurRadius: 6)],
+          boxShadow: [
+            BoxShadow(
+              color: Colors.black.withValues(alpha: 0.04),
+              blurRadius: 6,
+            ),
+          ],
         ),
         child: const Center(
           child: SizedBox(
@@ -137,13 +151,24 @@ class QuizSummaryCardState extends State<QuizSummaryCard> {
             color: AppColors.cardBackground(context),
             borderRadius: BorderRadius.circular(16),
             border: Border.all(color: AppColors.cardBorder(context)),
-            boxShadow: [BoxShadow(color: Colors.black.withValues(alpha: 0.04), blurRadius: 6)],
+            boxShadow: [
+              BoxShadow(
+                color: Colors.black.withValues(alpha: 0.04),
+                blurRadius: 6,
+              ),
+            ],
           ),
           child: Column(
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
-              Text('Kuis & Asesmen Mandiri',
-                  style: TextStyle(fontSize: 20, fontWeight: FontWeight.w800, color: AppColors.textPrimary(context))),
+              Text(
+                'Kuis & Asesmen Mandiri',
+                style: TextStyle(
+                  fontSize: 20,
+                  fontWeight: FontWeight.w800,
+                  color: AppColors.textPrimary(context),
+                ),
+              ),
               const SizedBox(height: 10),
               // Dropdown pemilihan guru
               if (data.guruList.isNotEmpty) ...[
@@ -153,9 +178,23 @@ class QuizSummaryCardState extends State<QuizSummaryCard> {
               // 2 Metrik
               Row(
                 children: [
-                  Expanded(child: _metric(context, data.skorRerata.toStringAsFixed(1), 'Skor Rerata', AppColors.sky600)),
+                  Expanded(
+                    child: _metric(
+                      context,
+                      data.skorRerata.toStringAsFixed(1),
+                      'Skor Rerata',
+                      AppColors.sky600,
+                    ),
+                  ),
                   const SizedBox(width: 8),
-                  Expanded(child: _metric(context, '${data.tuntasKuis}/${data.totalKuis}', 'Tuntas Kuis', AppColors.emerald700)),
+                  Expanded(
+                    child: _metric(
+                      context,
+                      '${data.tuntasKuis}/${data.totalKuis}',
+                      'Tuntas Kuis',
+                      AppColors.emerald700,
+                    ),
+                  ),
                 ],
               ),
             ],
@@ -179,17 +218,35 @@ class QuizSummaryCardState extends State<QuizSummaryCard> {
           value: _selectedGuruId,
           isExpanded: true,
           dropdownColor: AppColors.cardBackground(context),
-          icon: const Icon(Icons.keyboard_arrow_down_rounded, color: AppColors.slate500),
-          style: TextStyle(fontSize: 13, fontWeight: FontWeight.w600, color: AppColors.textPrimary(context)),
+          icon: const Icon(
+            Icons.keyboard_arrow_down_rounded,
+            color: AppColors.slate500,
+          ),
+          style: TextStyle(
+            fontSize: 13,
+            fontWeight: FontWeight.w600,
+            color: AppColors.textPrimary(context),
+          ),
           borderRadius: BorderRadius.circular(12),
           items: [
             DropdownMenuItem<int?>(
               value: null,
               child: Row(
                 children: [
-                  const Icon(Icons.people_rounded, size: 16, color: AppColors.sky600),
+                  const Icon(
+                    Icons.people_rounded,
+                    size: 16,
+                    color: AppColors.sky600,
+                  ),
                   const SizedBox(width: 8),
-                  Text('Rekap Semua Guru', style: TextStyle(fontSize: 13, fontWeight: FontWeight.w600, color: AppColors.textPrimary(context))),
+                  Text(
+                    'Rekap Semua Guru',
+                    style: TextStyle(
+                      fontSize: 13,
+                      fontWeight: FontWeight.w600,
+                      color: AppColors.textPrimary(context),
+                    ),
+                  ),
                 ],
               ),
             ),
@@ -198,12 +255,20 @@ class QuizSummaryCardState extends State<QuizSummaryCard> {
                 value: guru.id,
                 child: Row(
                   children: [
-                    const Icon(Icons.person_rounded, size: 16, color: AppColors.sky600),
+                    const Icon(
+                      Icons.person_rounded,
+                      size: 16,
+                      color: AppColors.sky600,
+                    ),
                     const SizedBox(width: 8),
                     Expanded(
                       child: Text(
                         guru.name,
-                        style: TextStyle(fontSize: 13, fontWeight: FontWeight.w600, color: AppColors.textPrimary(context)),
+                        style: TextStyle(
+                          fontSize: 13,
+                          fontWeight: FontWeight.w600,
+                          color: AppColors.textPrimary(context),
+                        ),
                         overflow: TextOverflow.ellipsis,
                       ),
                     ),
@@ -214,6 +279,7 @@ class QuizSummaryCardState extends State<QuizSummaryCard> {
           ],
           onChanged: (value) {
             setState(() => _selectedGuruId = value);
+            widget.onGuruChanged?.call(value);
             fetchRekap();
           },
         ),
@@ -221,7 +287,12 @@ class QuizSummaryCardState extends State<QuizSummaryCard> {
     );
   }
 
-  Widget _metric(BuildContext context, String value, String label, Color color) {
+  Widget _metric(
+    BuildContext context,
+    String value,
+    String label,
+    Color color,
+  ) {
     final isDark = Theme.of(context).brightness == Brightness.dark;
     return Container(
       margin: const EdgeInsets.symmetric(horizontal: 3),
@@ -232,16 +303,26 @@ class QuizSummaryCardState extends State<QuizSummaryCard> {
       ),
       child: Column(
         children: [
-          Text(value, style: TextStyle(fontSize: 18, fontWeight: FontWeight.w800, color: color)),
+          Text(
+            value,
+            style: TextStyle(
+              fontSize: 18,
+              fontWeight: FontWeight.w800,
+              color: color,
+            ),
+          ),
           const SizedBox(height: 2),
-          Text(label,
-              maxLines: 1,
-              overflow: TextOverflow.ellipsis,
-              style: TextStyle(fontSize: 10, color: AppColors.textSecondary(context))),
+          Text(
+            label,
+            maxLines: 1,
+            overflow: TextOverflow.ellipsis,
+            style: TextStyle(
+              fontSize: 10,
+              color: AppColors.textSecondary(context),
+            ),
+          ),
         ],
       ),
     );
   }
-
-
 }

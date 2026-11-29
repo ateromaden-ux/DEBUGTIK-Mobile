@@ -1,7 +1,14 @@
-import 'package:flutter/material.dart';
+import 'dart:async';
 
-import '../theme/app_colors.dart';
+import 'package:flutter/foundation.dart' show kIsWeb;
+import 'package:flutter/material.dart';
+import 'package:google_sign_in/google_sign_in.dart';
+
+import '../config/app_config.dart';
 import '../widgets/auth_header.dart';
+import '../widgets/google_sign_in_web_button_stub.dart'
+    if (dart.library.js_interop) '../widgets/google_sign_in_web_button_web.dart'
+    as google_web_button;
 import 'register_page.dart';
 import 'forgot_password_page.dart';
 import 'home_page.dart';
@@ -20,9 +27,24 @@ class _LoginPageState extends State<LoginPage> {
   final TextEditingController passwordController = TextEditingController();
   bool isPasswordVisible = false;
   bool isLoading = false;
+  bool isGoogleLoading = false;
+  bool _googleWebReady = false;
+  bool _googleWebInitializationFailed = false;
+  StreamSubscription<GoogleSignInAuthenticationEvent>?
+  _googleAuthenticationSubscription;
+  static Future<void>? _googleSignInInitialization;
+
+  @override
+  void initState() {
+    super.initState();
+    if (kIsWeb) unawaited(_prepareGoogleSignInForWeb());
+  }
 
   @override
   void dispose() {
+    unawaited(
+      _googleAuthenticationSubscription?.cancel() ?? Future<void>.value(),
+    );
     emailController.dispose();
     passwordController.dispose();
     super.dispose();
@@ -42,17 +64,7 @@ class _LoginPageState extends State<LoginPage> {
       final user = await AuthService.loginWithApi(email, password);
       if (!mounted) return;
 
-      final token = AuthService.currentUser != null
-          ? await AuthService.getToken()
-          : null;
-      final isOffline = token?.startsWith('offline_token_') ?? false;
-
-      _showSnackBar(
-        isOffline
-            ? 'Masuk berhasil (Mode Offline) — Halo, ${user.name}!'
-            : 'Berhasil masuk! Halo, ${user.name}!',
-        isError: false,
-      );
+      _showSnackBar('Berhasil masuk! Halo, ${user.name}!', isError: false);
 
       if (!mounted) return;
 
@@ -72,6 +84,127 @@ class _LoginPageState extends State<LoginPage> {
     }
   }
 
+  Future<void> triggerGoogleLogin() async {
+    if (isLoading || isGoogleLoading) return;
+
+    setState(() => isGoogleLoading = true);
+
+    try {
+      await _ensureGoogleSignInInitialized();
+      if (!GoogleSignIn.instance.supportsAuthenticate()) {
+        throw const ApiException(
+          statusCode: 0,
+          message: 'Login Google tidak tersedia pada platform ini.',
+        );
+      }
+
+      final account = await GoogleSignIn.instance.authenticate();
+      await _loginWithGoogleAccount(account);
+    } on GoogleSignInException catch (e) {
+      if (e.code == GoogleSignInExceptionCode.canceled) return;
+      if (!mounted) return;
+      _showSnackBar(_googleSignInErrorMessage(e), isError: true);
+    } on ApiException catch (e) {
+      if (!mounted) return;
+      _showSnackBar(e.message, isError: true);
+    } catch (e) {
+      debugPrint('Google sign-in failed: $e');
+      if (!mounted) return;
+      _showSnackBar(_googleSignInErrorMessage(e), isError: true);
+    } finally {
+      if (mounted) {
+        setState(() => isGoogleLoading = false);
+      }
+    }
+  }
+
+  Future<void> _ensureGoogleSignInInitialized() {
+    return _googleSignInInitialization ??= GoogleSignIn.instance.initialize(
+      clientId: kIsWeb ? AppConfig.googleServerClientId : null,
+      serverClientId: kIsWeb ? null : AppConfig.googleServerClientId,
+    );
+  }
+
+  Future<void> _prepareGoogleSignInForWeb() async {
+    try {
+      await _ensureGoogleSignInInitialized();
+      if (!mounted) return;
+
+      _googleAuthenticationSubscription = GoogleSignIn
+          .instance
+          .authenticationEvents
+          .listen(
+            _handleGoogleAuthenticationEvent,
+            onError: (Object error) {
+              debugPrint('Google web sign-in failed: $error');
+              if (mounted) {
+                _showSnackBar(_googleSignInErrorMessage(error), isError: true);
+              }
+            },
+          );
+      setState(() => _googleWebReady = true);
+    } catch (error) {
+      debugPrint('Google web sign-in initialization failed: $error');
+      if (!mounted) return;
+      setState(() => _googleWebInitializationFailed = true);
+      _showSnackBar(_googleSignInErrorMessage(error), isError: true);
+    }
+  }
+
+  void _handleGoogleAuthenticationEvent(GoogleSignInAuthenticationEvent event) {
+    if (event is! GoogleSignInAuthenticationEventSignIn) return;
+    unawaited(_loginWithGoogleAccount(event.user));
+  }
+
+  Future<void> _loginWithGoogleAccount(GoogleSignInAccount account) async {
+    final idToken = account.authentication.idToken;
+    if (idToken == null || idToken.isEmpty) {
+      _showSnackBar('Google tidak mengirimkan token login.', isError: true);
+      return;
+    }
+
+    if (isLoading) return;
+    setState(() => isLoading = true);
+
+    try {
+      final user = await AuthService.loginWithGoogleIdToken(idToken);
+      if (!mounted) return;
+
+      _showSnackBar('Berhasil masuk! Halo, ${user.name}!', isError: false);
+      Navigator.of(context).pushAndRemoveUntil(
+        MaterialPageRoute(builder: (_) => const HomePage()),
+        (route) => false,
+      );
+    } on ApiException catch (e) {
+      if (!mounted) return;
+      _showSnackBar(e.message, isError: true);
+    } catch (e) {
+      debugPrint('Google API login failed: $e');
+      if (!mounted) return;
+      _showSnackBar(
+        'Tidak dapat login dengan Google. Periksa koneksi lalu coba lagi.',
+        isError: true,
+      );
+    } finally {
+      if (mounted) setState(() => isLoading = false);
+    }
+  }
+
+  String _googleSignInErrorMessage(Object error) {
+    if (error is StateError &&
+        error.message.toString().contains('init() has already been called')) {
+      return 'Google Sign-In sudah terinisialisasi. Muat ulang aplikasi lalu coba lagi.';
+    }
+    if (error is GoogleSignInException &&
+        error.code == GoogleSignInExceptionCode.clientConfigurationError) {
+      return 'Konfigurasi Google belum siap. Periksa OAuth Client ID dan SHA-1 Android.';
+    }
+    if (error is GoogleSignInException) {
+      return 'Login Google gagal. ${error.description ?? 'Coba lagi.'}';
+    }
+    return 'Tidak dapat login dengan Google. Periksa koneksi lalu coba lagi.';
+  }
+
   void _showSnackBar(String message, {bool isError = false}) {
     ScaffoldMessenger.of(context).showSnackBar(
       SnackBar(
@@ -85,8 +218,9 @@ class _LoginPageState extends State<LoginPage> {
 
   @override
   Widget build(BuildContext context) {
+    final scheme = Theme.of(context).colorScheme;
     return Scaffold(
-      backgroundColor: AppColors.backgroundColor,
+      backgroundColor: scheme.surfaceContainerLowest,
       body: Stack(
         children: [
           // Animasi gelembung melayang halus di latar belakang putih/terang
@@ -107,31 +241,31 @@ class _LoginPageState extends State<LoginPage> {
                           crossAxisAlignment: CrossAxisAlignment.stretch,
                           children: [
                             Card(
-                              elevation: 4,
-                              shadowColor: Colors.black12,
+                              elevation: 1,
+                              shadowColor: scheme.shadow.withValues(alpha: 0.1),
                               shape: RoundedRectangleBorder(
                                 borderRadius: BorderRadius.circular(20),
                               ),
-                              color: Colors.white,
+                              color: scheme.surfaceContainerLow,
                               child: Padding(
                                 padding: const EdgeInsets.all(24.0),
                                 child: Column(
                                   crossAxisAlignment: CrossAxisAlignment.start,
                                   children: [
-                                    const Text(
+                                    Text(
                                       'Halo Siswa!',
                                       style: TextStyle(
                                         fontSize: 24,
                                         fontWeight: FontWeight.bold,
-                                        color: AppColors.headingColor,
+                                        color: scheme.onSurface,
                                       ),
                                     ),
                                     const SizedBox(height: 8),
-                                    const Text(
+                                    Text(
                                       'Masuk ke Portal Sekolah Anda',
                                       style: TextStyle(
                                         fontSize: 14,
-                                        color: AppColors.subtitleColor,
+                                        color: scheme.onSurfaceVariant,
                                       ),
                                     ),
                                     const SizedBox(height: 24),
@@ -168,10 +302,10 @@ class _LoginPageState extends State<LoginPage> {
                                             ),
                                           );
                                         },
-                                        child: const Text(
+                                        child: Text(
                                           'Lupa kata sandi?',
                                           style: TextStyle(
-                                            color: AppColors.primaryBlue,
+                                            color: scheme.primary,
                                             fontWeight: FontWeight.w600,
                                           ),
                                         ),
@@ -186,9 +320,8 @@ class _LoginPageState extends State<LoginPage> {
                                             ? null
                                             : triggerLogin,
                                         style: ElevatedButton.styleFrom(
-                                          backgroundColor:
-                                              AppColors.primaryBlue,
-                                          foregroundColor: Colors.white,
+                                          backgroundColor: scheme.primary,
+                                          foregroundColor: scheme.onPrimary,
                                           shape: RoundedRectangleBorder(
                                             borderRadius: BorderRadius.circular(
                                               12,
@@ -196,9 +329,9 @@ class _LoginPageState extends State<LoginPage> {
                                           ),
                                           elevation: 0,
                                         ),
-                                        child: isLoading
-                                            ? const CircularProgressIndicator(
-                                                color: Colors.white,
+                                        child: isLoading && !isGoogleLoading
+                                            ? CircularProgressIndicator(
+                                                color: scheme.onPrimary,
                                               )
                                             : const Text(
                                                 'Masuk',
@@ -213,54 +346,87 @@ class _LoginPageState extends State<LoginPage> {
                                     SizedBox(
                                       width: double.infinity,
                                       height: 50,
-                                      child: OutlinedButton(
-                                        onPressed: () {},
-                                        style: OutlinedButton.styleFrom(
-                                          side: const BorderSide(
-                                            color: Color(0xFFE2E8F0),
-                                          ),
-                                          shape: RoundedRectangleBorder(
-                                            borderRadius: BorderRadius.circular(
-                                              12,
-                                            ),
-                                          ),
-                                        ),
-                                        child: Row(
-                                          mainAxisAlignment:
-                                              MainAxisAlignment.center,
-                                          children: [
-                                            Container(
-                                              padding: const EdgeInsets.all(4),
-                                              decoration: BoxDecoration(
-                                                color: Colors.white,
-                                                border: Border.all(
-                                                  color: const Color(
-                                                    0xFFE2E8F0,
-                                                  ),
+                                      child: kIsWeb
+                                          ? _googleWebInitializationFailed
+                                                ? const Center(
+                                                    child: Text(
+                                                      'Google tidak siap. Muat ulang halaman.',
+                                                      textAlign:
+                                                          TextAlign.center,
+                                                    ),
+                                                  )
+                                                : !_googleWebReady || isLoading
+                                                ? const Center(
+                                                    child:
+                                                        CircularProgressIndicator(),
+                                                  )
+                                                : google_web_button
+                                                      .buildGoogleSignInWebButton()
+                                          : OutlinedButton(
+                                              onPressed:
+                                                  isLoading || isGoogleLoading
+                                                  ? null
+                                                  : triggerGoogleLogin,
+                                              style: OutlinedButton.styleFrom(
+                                                side: BorderSide(
+                                                  color: scheme.outlineVariant,
                                                 ),
-                                                borderRadius:
-                                                    BorderRadius.circular(4),
-                                              ),
-                                              child: const Text(
-                                                'G',
-                                                style: TextStyle(
-                                                  color: Colors.blue,
-                                                  fontWeight: FontWeight.bold,
-                                                  fontSize: 12,
+                                                shape: RoundedRectangleBorder(
+                                                  borderRadius:
+                                                      BorderRadius.circular(12),
                                                 ),
                                               ),
+                                              child: isGoogleLoading
+                                                  ? const CircularProgressIndicator()
+                                                  : Row(
+                                                      mainAxisAlignment:
+                                                          MainAxisAlignment
+                                                              .center,
+                                                      children: [
+                                                        Container(
+                                                          padding:
+                                                              const EdgeInsets.all(
+                                                                4,
+                                                              ),
+                                                          decoration: BoxDecoration(
+                                                            color:
+                                                                scheme.surface,
+                                                            border: Border.all(
+                                                              color: scheme
+                                                                  .outlineVariant,
+                                                            ),
+                                                            borderRadius:
+                                                                BorderRadius.circular(
+                                                                  4,
+                                                                ),
+                                                          ),
+                                                          child: Text(
+                                                            'G',
+                                                            style: TextStyle(
+                                                              color: scheme
+                                                                  .primary,
+                                                              fontWeight:
+                                                                  FontWeight
+                                                                      .bold,
+                                                              fontSize: 12,
+                                                            ),
+                                                          ),
+                                                        ),
+                                                        const SizedBox(
+                                                          width: 12,
+                                                        ),
+                                                        Text(
+                                                          'Masuk dengan Google',
+                                                          style: TextStyle(
+                                                            color: scheme
+                                                                .onSurface,
+                                                            fontWeight:
+                                                                FontWeight.w600,
+                                                          ),
+                                                        ),
+                                                      ],
+                                                    ),
                                             ),
-                                            const SizedBox(width: 12),
-                                            const Text(
-                                              'Masuk dengan Belajar.id',
-                                              style: TextStyle(
-                                                color: AppColors.headingColor,
-                                                fontWeight: FontWeight.w600,
-                                              ),
-                                            ),
-                                          ],
-                                        ),
-                                      ),
                                     ),
                                   ],
                                 ),
@@ -270,10 +436,10 @@ class _LoginPageState extends State<LoginPage> {
                             Row(
                               mainAxisAlignment: MainAxisAlignment.center,
                               children: [
-                                const Text(
+                                Text(
                                   'Belum punya akun? ',
                                   style: TextStyle(
-                                    color: AppColors.subtitleColor,
+                                    color: scheme.onSurfaceVariant,
                                   ),
                                 ),
                                 GestureDetector(
@@ -285,10 +451,10 @@ class _LoginPageState extends State<LoginPage> {
                                       ),
                                     );
                                   },
-                                  child: const Text(
+                                  child: Text(
                                     'Daftar',
                                     style: TextStyle(
-                                      color: AppColors.primaryBlue,
+                                      color: scheme.primary,
                                       fontWeight: FontWeight.bold,
                                     ),
                                   ),
@@ -312,10 +478,10 @@ class _LoginPageState extends State<LoginPage> {
   Widget _buildLabel(String text) {
     return Text(
       text,
-      style: const TextStyle(
+      style: TextStyle(
         fontSize: 14,
         fontWeight: FontWeight.w600,
-        color: AppColors.headingColor,
+        color: Theme.of(context).colorScheme.onSurface,
       ),
     );
   }
@@ -328,43 +494,38 @@ class _LoginPageState extends State<LoginPage> {
     bool isPasswordVisible = false,
     VoidCallback? onToggleVisibility,
   }) {
+    final scheme = Theme.of(context).colorScheme;
     return TextField(
       controller: controller,
       obscureText: isPassword && !isPasswordVisible,
       decoration: InputDecoration(
         hintText: hint,
-        hintStyle: const TextStyle(
-          color: AppColors.subtitleColor,
-          fontSize: 14,
-        ),
-        prefixIcon: Icon(icon, color: AppColors.subtitleColor, size: 20),
+        hintStyle: TextStyle(color: scheme.onSurfaceVariant, fontSize: 14),
+        prefixIcon: Icon(icon, color: scheme.onSurfaceVariant, size: 20),
         suffixIcon: isPassword
             ? IconButton(
                 icon: Icon(
                   isPasswordVisible ? Icons.visibility_off : Icons.visibility,
-                  color: AppColors.subtitleColor,
+                  color: scheme.onSurfaceVariant,
                   size: 20,
                 ),
                 onPressed: onToggleVisibility,
               )
             : null,
         filled: true,
-        fillColor: Colors.white,
+        fillColor: scheme.surfaceContainerHigh,
         contentPadding: const EdgeInsets.symmetric(vertical: 16),
         border: OutlineInputBorder(
           borderRadius: BorderRadius.circular(12),
-          borderSide: const BorderSide(color: Color(0xFFE2E8F0)),
+          borderSide: BorderSide(color: scheme.outlineVariant),
         ),
         enabledBorder: OutlineInputBorder(
           borderRadius: BorderRadius.circular(12),
-          borderSide: const BorderSide(color: Color(0xFFE2E8F0)),
+          borderSide: BorderSide(color: scheme.outlineVariant),
         ),
         focusedBorder: OutlineInputBorder(
           borderRadius: BorderRadius.circular(12),
-          borderSide: const BorderSide(
-            color: AppColors.primaryBlue,
-            width: 1.5,
-          ),
+          borderSide: BorderSide(color: scheme.primary, width: 1.5),
         ),
       ),
     );

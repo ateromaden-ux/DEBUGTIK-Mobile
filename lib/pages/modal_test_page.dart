@@ -1,10 +1,14 @@
+import 'dart:async';
+
 import 'package:flutter/material.dart';
 
+import '../config/app_config.dart';
 import '../models/quiz.dart';
 import '../services/quiz_service.dart';
 import '../services/api_service.dart';
 import '../theme/app_colors.dart';
 import '../widgets/code_terminal_card.dart';
+import '../widgets/quiz/quiz_confetti_overlay.dart';
 
 enum _ViewMode { attempt, result }
 
@@ -17,7 +21,11 @@ class ModalTestPage extends StatefulWidget {
   final QuizModule module;
   final bool reviewMode;
 
-  const ModalTestPage({super.key, required this.module, this.reviewMode = false});
+  const ModalTestPage({
+    super.key,
+    required this.module,
+    this.reviewMode = false,
+  });
 
   @override
   State<ModalTestPage> createState() => _ModalTestPageState();
@@ -28,66 +36,185 @@ class _ModalTestPageState extends State<ModalTestPage> {
   _ViewMode _mode = _ViewMode.attempt;
 
   int _index = 0;
-  int? _selected;
+  Set<int> _selectedIndices = <int>{};
   bool _confirmed = false;
-  int _correctCount = 0;
-  
+  final Map<int, bool> _correctByQuestion = {};
+  int _remainingSeconds = 0;
+  Timer? _questionTimer;
+  final TextEditingController _essayAnswerController = TextEditingController();
+
   // Menyimpan jawaban siswa untuk submit ke API
   final List<Map<String, dynamic>> _jawabanList = [];
-  
+
   // Hasil submit dari API
   QuizSubmitResult? _submitResult;
   bool _isSubmitting = false;
+  final _confettiKey = GlobalKey<QuizConfettiOverlayState>();
 
   @override
   void initState() {
     super.initState();
     _questions = widget.module.questions;
-    if (widget.reviewMode) {
-      _selected = _questions[_index].correctIndex;
+    if (_questions.isNotEmpty) {
+      _remainingSeconds = _timeLimitForQuestion(0) ?? 0;
+      _startQuestionTimer();
+    }
+    if (widget.reviewMode && _questions.isNotEmpty) {
+      if (!_current.isEssay) {
+        _selectedIndices = _current.answerIndices.toSet();
+      }
       _confirmed = true;
     }
   }
 
   QuizQuestion get _current => _questions[_index];
   bool get _isLast => _index == _questions.length - 1;
+  int get _totalPoinNonEssay => _questions
+      .where((question) => !question.isEssay)
+      .fold(0, (total, question) => total + question.poin);
+  int get _poinDapatLokal => _questions.fold(
+    0,
+    (total, question) =>
+        total +
+        (!question.isEssay && (_correctByQuestion[question.id] ?? false)
+            ? question.poin
+            : 0),
+  );
+
+  int? _timeLimitForQuestion(int index) {
+    final configuredTime = _questions[index].waktu;
+    return configuredTime == null || configuredTime <= 0
+        ? null
+        : configuredTime;
+  }
+
+  Duration get _motionDuration => MediaQuery.disableAnimationsOf(context)
+      ? Duration.zero
+      : const Duration(milliseconds: 180);
+
+  void _startQuestionTimer() {
+    _questionTimer?.cancel();
+    if (widget.reviewMode || _mode != _ViewMode.attempt || _questions.isEmpty) {
+      return;
+    }
+
+    final timeLimit = _timeLimitForQuestion(_index);
+    if (timeLimit == null) {
+      return;
+    }
+    _remainingSeconds = timeLimit;
+
+    _questionTimer = Timer.periodic(const Duration(seconds: 1), (timer) {
+      if (!mounted) {
+        timer.cancel();
+        return;
+      }
+
+      if (_remainingSeconds <= 1) {
+        timer.cancel();
+        setState(() => _remainingSeconds = 0);
+        _goNext(timedOut: true);
+      } else {
+        setState(() => _remainingSeconds--);
+      }
+    });
+  }
 
   void _selectOption(int i) {
     if (_confirmed) return;
-    setState(() => _selected = i);
+    setState(() {
+      if (_current.isMultipleAnswer) {
+        if (!_selectedIndices.add(i)) _selectedIndices.remove(i);
+      } else {
+        _selectedIndices = {i};
+      }
+    });
+  }
+
+  bool _isSelectionCorrect(QuizQuestion question) {
+    final correctIndices = question.answerIndices.toSet();
+    return _selectedIndices.length == correctIndices.length &&
+        _selectedIndices.containsAll(correctIndices);
+  }
+
+  void _recordSelectedOptions(QuizQuestion question) {
+    final indices = _selectedIndices.toList()..sort();
+    final answers = indices.map((index) {
+      final text = index < question.options.length
+          ? question.options[index]
+          : '';
+      return text.isNotEmpty ? text : String.fromCharCode(65 + index);
+    }).toList();
+
+    if (question.isMultipleAnswer) {
+      _recordAnswer(question, answers);
+      return;
+    }
+
+    final index = indices.first;
+    final text = index < question.options.length ? question.options[index] : '';
+    final letter = String.fromCharCode(65 + index);
+    _recordAnswer(question, answers, teks: text, pilihan: letter);
   }
 
   void _confirmAnswer() {
-    if (_selected == null) return;
+    if (_current.isEssay) {
+      final answer = _essayAnswerController.text.trim();
+      if (answer.isEmpty) return;
+      _recordAnswer(_current, [answer], teks: answer);
+      setState(() => _confirmed = true);
+      return;
+    }
+
+    if (_selectedIndices.isEmpty) return;
     final currentQ = _questions[_index];
-    final selectedText = _selected! < currentQ.options.length ? currentQ.options[_selected!] : '';
-    final letter = String.fromCharCode(65 + _selected!);
-    _jawabanList.removeWhere((item) => item['id_soal'] == currentQ.id);
-    _jawabanList.add({
-      'id_soal': currentQ.id,
-      'jawaban': [selectedText.isNotEmpty ? selectedText : letter],
-      'teks': selectedText,
-      'pilihan': letter,
-    });
+    final isCorrect = _isSelectionCorrect(currentQ);
+    _recordSelectedOptions(currentQ);
     setState(() {
       _confirmed = true;
-      if (_selected == _current.correctIndex) _correctCount++;
+      _correctByQuestion[currentQ.id] = isCorrect;
     });
+    if (isCorrect && !MediaQuery.disableAnimationsOf(context)) {
+      _confettiKey.currentState?.play();
+    }
   }
 
-  void _goNext() {
+  void _recordAnswer(
+    QuizQuestion question,
+    List<String> answers, {
+    String? teks,
+    String? pilihan,
+  }) {
+    _jawabanList.removeWhere((item) => item['id_soal'] == question.id);
+    final answer = <String, dynamic>{
+      'id_soal': question.id,
+      'jawaban': answers,
+    };
+    if (teks != null) answer['teks'] = teks;
+    if (pilihan != null) answer['pilihan'] = pilihan;
+    _jawabanList.add(answer);
+  }
+
+  void _goNext({bool timedOut = false}) {
+    _questionTimer?.cancel();
+
     // Pastikan jawaban tersimpan jika belum
-    if (_selected != null) {
+    if (_current.isEssay) {
+      final answer = _essayAnswerController.text.trim();
+      if (answer.isNotEmpty) {
+        _recordAnswer(_current, [answer], teks: answer);
+      } else if (timedOut) {
+        _recordAnswer(_current, ['']);
+      }
+    } else if (_selectedIndices.isNotEmpty) {
+      _recordSelectedOptions(_current);
+      _correctByQuestion[_current.id] = _isSelectionCorrect(_current);
+    } else if (timedOut) {
       final currentQ = _questions[_index];
-      final selectedText = _selected! < currentQ.options.length ? currentQ.options[_selected!] : '';
-      final letter = String.fromCharCode(65 + _selected!);
-      _jawabanList.removeWhere((item) => item['id_soal'] == currentQ.id);
-      _jawabanList.add({
-        'id_soal': currentQ.id,
-        'jawaban': [selectedText.isNotEmpty ? selectedText : letter],
-        'teks': selectedText,
-        'pilihan': letter,
-      });
+      _recordAnswer(currentQ, ['']);
+      if (!currentQ.isEssay) {
+        _correctByQuestion[currentQ.id] = false;
+      }
     }
 
     if (_isLast) {
@@ -101,16 +228,22 @@ class _ModalTestPageState extends State<ModalTestPage> {
     setState(() {
       _index++;
       if (widget.reviewMode) {
-        _selected = _current.correctIndex;
+        _selectedIndices = _current.isEssay
+            ? <int>{}
+            : _current.answerIndices.toSet();
         _confirmed = true;
       } else {
-        _selected = null;
+        _selectedIndices = <int>{};
         _confirmed = false;
+        _essayAnswerController.clear();
       }
+      _remainingSeconds = _timeLimitForQuestion(_index) ?? 0;
     });
+    _startQuestionTimer();
   }
 
   Future<void> _submitJawaban() async {
+    _questionTimer?.cancel();
     setState(() => _isSubmitting = true);
 
     try {
@@ -119,15 +252,15 @@ class _ModalTestPageState extends State<ModalTestPage> {
         jawaban: _jawabanList,
       );
 
+      if (!mounted) return;
       setState(() {
         _submitResult = result;
-        _correctCount = result.hasilPerSoal.where((h) => h.benar).length;
         _mode = _ViewMode.result;
         _isSubmitting = false;
       });
     } on ApiException catch (e) {
-      setState(() => _isSubmitting = false);
       if (!mounted) return;
+      setState(() => _isSubmitting = false);
       ScaffoldMessenger.of(context).showSnackBar(
         SnackBar(
           content: Text('Gagal submit: ${e.message}'),
@@ -142,7 +275,9 @@ class _ModalTestPageState extends State<ModalTestPage> {
     setState(() {
       _index--;
       if (widget.reviewMode) {
-        _selected = _current.correctIndex;
+        _selectedIndices = _current.isEssay
+            ? <int>{}
+            : _current.answerIndices.toSet();
         _confirmed = true;
       }
     });
@@ -152,29 +287,49 @@ class _ModalTestPageState extends State<ModalTestPage> {
     _jawabanList.clear();
     setState(() {
       _index = 0;
-      _selected = null;
+      _selectedIndices = <int>{};
       _confirmed = false;
-      _correctCount = 0;
+      _essayAnswerController.clear();
+      _correctByQuestion.clear();
       _submitResult = null;
       _mode = _ViewMode.attempt;
+      _remainingSeconds = _questions.isEmpty
+          ? 0
+          : (_timeLimitForQuestion(0) ?? 0);
     });
+    _startQuestionTimer();
+  }
+
+  @override
+  void dispose() {
+    _questionTimer?.cancel();
+    _essayAnswerController.dispose();
+    super.dispose();
   }
 
   @override
   Widget build(BuildContext context) {
-    return Scaffold(
-      backgroundColor: AppColors.slate50,
-      body: SafeArea(
-        child: Column(
-          children: [
-            _buildTopBar(),
-            if (_mode == _ViewMode.attempt) _buildProgressBar(),
-            Expanded(
-              child: _mode == _ViewMode.result ? _buildResultView() : _buildQuestionView(),
+    return Stack(
+      fit: StackFit.expand,
+      children: [
+        Scaffold(
+          backgroundColor: AppColors.quizCanvas,
+          body: SafeArea(
+            child: Column(
+              children: [
+                _buildTopBar(),
+                if (_mode == _ViewMode.attempt) _buildProgressBar(),
+                Expanded(
+                  child: _mode == _ViewMode.result
+                      ? _buildResultView()
+                      : _buildQuestionView(),
+                ),
+              ],
             ),
-          ],
+          ),
         ),
-      ),
+        Positioned.fill(child: QuizConfettiOverlay(key: _confettiKey)),
+      ],
     );
   }
 
@@ -184,8 +339,8 @@ class _ModalTestPageState extends State<ModalTestPage> {
       height: 58,
       padding: const EdgeInsets.symmetric(horizontal: 16),
       decoration: const BoxDecoration(
-        color: Colors.white,
-        border: Border(bottom: BorderSide(color: AppColors.slate200)),
+        color: AppColors.quizChrome,
+        border: Border(bottom: BorderSide(color: AppColors.quizChromeMuted)),
       ),
       child: Center(
         child: ConstrainedBox(
@@ -194,23 +349,32 @@ class _ModalTestPageState extends State<ModalTestPage> {
             children: [
               IconButton(
                 onPressed: () => Navigator.of(context).pop(),
-                icon: const Icon(Icons.close_rounded, color: AppColors.slate700),
+                icon: const Icon(Icons.close_rounded, color: AppColors.slate50),
                 tooltip: 'Tutup Kuis',
               ),
               const SizedBox(width: 4),
               Expanded(
                 child: Text(
-                  widget.reviewMode ? 'Pembahasan: ${widget.module.title}' : widget.module.title,
+                  widget.reviewMode
+                      ? 'Pembahasan: ${widget.module.title}'
+                      : widget.module.title,
                   maxLines: 1,
                   overflow: TextOverflow.ellipsis,
-                  style: const TextStyle(fontSize: 15, fontWeight: FontWeight.w700, color: Color(0xFF0F172A)),
+                  style: const TextStyle(
+                    fontSize: 15,
+                    fontWeight: FontWeight.w700,
+                    color: AppColors.slate50,
+                  ),
                 ),
               ),
               if (_mode == _ViewMode.attempt)
                 Container(
-                  padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 4),
+                  padding: const EdgeInsets.symmetric(
+                    horizontal: 10,
+                    vertical: 4,
+                  ),
                   decoration: BoxDecoration(
-                    color: AppColors.slate100,
+                    color: AppColors.quizChromeMuted,
                     borderRadius: BorderRadius.circular(20),
                   ),
                   child: Text(
@@ -219,10 +383,52 @@ class _ModalTestPageState extends State<ModalTestPage> {
                       fontFamily: 'monospace',
                       fontSize: 12,
                       fontWeight: FontWeight.w700,
-                      color: AppColors.slate700,
+                      color: AppColors.sky100,
                     ),
                   ),
                 ),
+              if (_mode == _ViewMode.attempt &&
+                  !widget.reviewMode &&
+                  _timeLimitForQuestion(_index) != null) ...[
+                const SizedBox(width: 8),
+                AnimatedContainer(
+                  duration: _motionDuration,
+                  padding: const EdgeInsets.symmetric(
+                    horizontal: 8,
+                    vertical: 4,
+                  ),
+                  decoration: BoxDecoration(
+                    color: _remainingSeconds <= 10
+                        ? AppColors.quizWarningSurface
+                        : AppColors.quizChromeMuted,
+                    borderRadius: BorderRadius.circular(20),
+                  ),
+                  child: Row(
+                    mainAxisSize: MainAxisSize.min,
+                    children: [
+                      Icon(
+                        Icons.timer_outlined,
+                        size: 14,
+                        color: _remainingSeconds <= 10
+                            ? AppColors.rose300
+                            : AppColors.sky100,
+                      ),
+                      const SizedBox(width: 4),
+                      Text(
+                        '${_remainingSeconds}s',
+                        style: TextStyle(
+                          fontFamily: 'monospace',
+                          fontSize: 12,
+                          fontWeight: FontWeight.w700,
+                          color: _remainingSeconds <= 10
+                              ? AppColors.rose300
+                              : AppColors.sky100,
+                        ),
+                      ),
+                    ],
+                  ),
+                ),
+              ],
             ],
           ),
         ),
@@ -236,7 +442,7 @@ class _ModalTestPageState extends State<ModalTestPage> {
       child: LinearProgressIndicator(
         value: progress.clamp(0, 1),
         minHeight: 4,
-        backgroundColor: AppColors.slate200,
+        backgroundColor: AppColors.quizBorder,
         valueColor: AlwaysStoppedAnimation(widget.module.accentColor),
       ),
     );
@@ -260,9 +466,9 @@ class _ModalTestPageState extends State<ModalTestPage> {
                       width: double.infinity,
                       padding: const EdgeInsets.all(20),
                       decoration: BoxDecoration(
-                        color: Colors.white,
+                        color: AppColors.quizSurface,
                         borderRadius: BorderRadius.circular(16),
-                        border: Border.all(color: AppColors.slate200),
+                        border: Border.all(color: AppColors.quizBorder),
                         boxShadow: [
                           BoxShadow(
                             color: Colors.black.withValues(alpha: 0.03),
@@ -277,9 +483,12 @@ class _ModalTestPageState extends State<ModalTestPage> {
                           Row(
                             children: [
                               Container(
-                                padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 4),
+                                padding: const EdgeInsets.symmetric(
+                                  horizontal: 10,
+                                  vertical: 4,
+                                ),
                                 decoration: BoxDecoration(
-                                  color: AppColors.primaryBlue.withValues(alpha: 0.1),
+                                  color: AppColors.sky100,
                                   borderRadius: BorderRadius.circular(8),
                                 ),
                                 child: Text(
@@ -287,15 +496,18 @@ class _ModalTestPageState extends State<ModalTestPage> {
                                   style: const TextStyle(
                                     fontSize: 12,
                                     fontWeight: FontWeight.w700,
-                                    color: AppColors.primaryBlue,
+                                    color: AppColors.sky700,
                                   ),
                                 ),
                               ),
                               const Spacer(),
                               Container(
-                                padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 3),
+                                padding: const EdgeInsets.symmetric(
+                                  horizontal: 8,
+                                  vertical: 3,
+                                ),
                                 decoration: BoxDecoration(
-                                  color: AppColors.slate100,
+                                  color: AppColors.quizCanvas,
                                   borderRadius: BorderRadius.circular(6),
                                 ),
                                 child: Text(
@@ -303,22 +515,48 @@ class _ModalTestPageState extends State<ModalTestPage> {
                                   style: const TextStyle(
                                     fontSize: 11,
                                     fontWeight: FontWeight.w600,
-                                    color: AppColors.slate600,
+                                    color: AppColors.slate700,
                                   ),
                                 ),
                               ),
                             ],
                           ),
                           const SizedBox(height: 14),
-                          Text(
-                            _current.prompt,
-                            style: const TextStyle(
-                              fontSize: 17,
-                              fontWeight: FontWeight.w700,
-                              color: Color(0xFF0F172A),
-                              height: 1.45,
+                          AnimatedSwitcher(
+                            duration: _motionDuration,
+                            switchInCurve: Curves.easeOutCubic,
+                            switchOutCurve: Curves.easeInCubic,
+                            transitionBuilder: (child, animation) =>
+                                FadeTransition(
+                                  opacity: animation,
+                                  child: SlideTransition(
+                                    position: Tween<Offset>(
+                                      begin: const Offset(0, 0.04),
+                                      end: Offset.zero,
+                                    ).animate(animation),
+                                    child: child,
+                                  ),
+                                ),
+                            child: Text(
+                              _current.prompt,
+                              key: ValueKey(_current.id),
+                              style: const TextStyle(
+                                fontSize: 17,
+                                fontWeight: FontWeight.w700,
+                                color: Color(0xFF0F172A),
+                                height: 1.45,
+                              ),
                             ),
                           ),
+                          if (_current.questionImages.isNotEmpty) ...[
+                            const SizedBox(height: 14),
+                            ..._current.questionImages.map(
+                              (url) => Padding(
+                                padding: const EdgeInsets.only(bottom: 10),
+                                child: _buildQuizImage(url, height: 220),
+                              ),
+                            ),
+                          ],
                           if (_current.codeSnippet != null) ...[
                             const SizedBox(height: 14),
                             CodeTerminalCard(
@@ -332,24 +570,77 @@ class _ModalTestPageState extends State<ModalTestPage> {
                       ),
                     ),
 
-                    const SizedBox(height: 16),
-                    const Padding(
-                      padding: EdgeInsets.only(left: 4, bottom: 8),
-                      child: Text(
-                        'Pilihan Jawaban:',
-                        style: TextStyle(
-                          fontSize: 12,
-                          fontWeight: FontWeight.w600,
-                          color: AppColors.slate500,
+                    if (_current.isEssay) ...[
+                      const SizedBox(height: 16),
+                      const Padding(
+                        padding: EdgeInsets.only(left: 4, bottom: 8),
+                        child: Text(
+                          'Jawaban Esai:',
+                          style: TextStyle(
+                            fontSize: 12,
+                            fontWeight: FontWeight.w600,
+                            color: AppColors.slate600,
+                          ),
                         ),
                       ),
-                    ),
-
-                    // Options
-                    ...List.generate(_current.options.length, (i) => _optionTile(i)),
+                      if (widget.reviewMode)
+                        const Padding(
+                          padding: EdgeInsets.all(12),
+                          child: Text(
+                            'Jawaban esai diperiksa oleh guru.',
+                            style: TextStyle(color: AppColors.slate600),
+                          ),
+                        )
+                      else
+                        TextField(
+                          controller: _essayAnswerController,
+                          readOnly: _confirmed,
+                          minLines: 4,
+                          maxLines: 8,
+                          onChanged: (_) => setState(() {}),
+                          decoration: InputDecoration(
+                            hintText: 'Tulis jawabanmu di sini...',
+                            filled: true,
+                            fillColor: AppColors.quizOptionSurface,
+                            border: OutlineInputBorder(
+                              borderRadius: BorderRadius.circular(14),
+                              borderSide: BorderSide(
+                                color: AppColors.quizBorder,
+                              ),
+                            ),
+                            enabledBorder: OutlineInputBorder(
+                              borderRadius: BorderRadius.circular(14),
+                              borderSide: BorderSide(
+                                color: AppColors.quizBorder,
+                              ),
+                            ),
+                          ),
+                        ),
+                    ] else ...[
+                      const SizedBox(height: 16),
+                      Padding(
+                        padding: const EdgeInsets.only(left: 4, bottom: 8),
+                        child: Text(
+                          _current.isMultipleAnswer
+                              ? 'Pilih semua jawaban yang benar:'
+                              : 'Pilihan Jawaban:',
+                          style: TextStyle(
+                            fontSize: 12,
+                            fontWeight: FontWeight.w600,
+                            color: AppColors.slate600,
+                          ),
+                        ),
+                      ),
+                      ...List.generate(
+                        _current.options.length,
+                        (i) => _optionTile(i),
+                      ),
+                    ],
 
                     // Explanation Box: HANYA DITAMPILKAN JIKA GURU MENGISI PENJELASAN
-                    if (_confirmed && _current.hasExplanation) ...[
+                    if (_confirmed &&
+                        !_current.isEssay &&
+                        _current.hasExplanation) ...[
                       const SizedBox(height: 12),
                       _explanationBox(),
                     ],
@@ -364,16 +655,77 @@ class _ModalTestPageState extends State<ModalTestPage> {
     );
   }
 
+  String _resolveImageUrl(String url) {
+    final imageUri = Uri.tryParse(url);
+    final apiUri = Uri.parse(AppConfig.baseUrl);
+    if (imageUri == null) return url;
+
+    if (!imageUri.hasScheme) {
+      return apiUri.resolve(url.startsWith('/') ? url : '/$url').toString();
+    }
+
+    if (imageUri.host == 'localhost' ||
+        imageUri.host == '127.0.0.1' ||
+        imageUri.host == '::1') {
+      return imageUri
+          .replace(
+            scheme: apiUri.scheme,
+            host: apiUri.host,
+            port: apiUri.hasPort ? apiUri.port : null,
+          )
+          .toString();
+    }
+
+    return imageUri.toString();
+  }
+
+  Widget _buildQuizImage(String url, {required double height}) {
+    return ClipRRect(
+      borderRadius: BorderRadius.circular(12),
+      child: Image.network(
+        _resolveImageUrl(url),
+        width: double.infinity,
+        height: height,
+        fit: BoxFit.contain,
+        loadingBuilder: (context, child, progress) {
+          if (progress == null) return child;
+          return SizedBox(
+            height: height,
+            child: const Center(
+              child: CircularProgressIndicator(strokeWidth: 2),
+            ),
+          );
+        },
+        errorBuilder: (context, error, stackTrace) => SizedBox(
+          height: height,
+          child: const Center(
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                Icon(Icons.broken_image_outlined, color: AppColors.slate500),
+                SizedBox(height: 6),
+                Text(
+                  'Gambar tidak dapat dimuat',
+                  style: TextStyle(color: AppColors.slate500, fontSize: 12),
+                ),
+              ],
+            ),
+          ),
+        ),
+      ),
+    );
+  }
+
   Widget _optionTile(int i) {
     final letter = String.fromCharCode(65 + i); // A, B, C, D, E
-    final isSelected = _selected == i;
-    final isCorrect = i == _current.correctIndex;
+    final isSelected = _selectedIndices.contains(i);
+    final isCorrect = _current.answerIndices.contains(i);
 
-    Color borderColor = AppColors.slate200;
-    Color bgColor = Colors.white;
+    Color borderColor = AppColors.quizBorder;
+    Color bgColor = AppColors.quizOptionSurface;
     Color textColor = AppColors.slate800;
-    Color badgeBg = AppColors.slate100;
-    Color badgeFg = AppColors.slate700;
+    Color badgeBg = AppColors.sky100;
+    Color badgeFg = AppColors.primaryBlue;
     IconData? trailingIcon;
     Color? trailingColor;
 
@@ -395,16 +747,18 @@ class _ModalTestPageState extends State<ModalTestPage> {
         trailingIcon = Icons.cancel_rounded;
         trailingColor = AppColors.rose500;
       } else {
-        textColor = AppColors.slate400;
-        badgeBg = AppColors.slate50;
-        badgeFg = AppColors.slate400;
+        textColor = AppColors.slate600;
+        badgeBg = AppColors.slate200;
+        badgeFg = AppColors.slate600;
       }
     } else if (isSelected) {
       borderColor = AppColors.primaryBlue;
-      bgColor = const Color(0xFFF0F9FF);
-      textColor = const Color(0xFF0369A1);
+      bgColor = AppColors.sky100;
+      textColor = AppColors.sky700;
       badgeBg = AppColors.primaryBlue;
       badgeFg = Colors.white;
+      trailingIcon = Icons.check_circle_rounded;
+      trailingColor = AppColors.primaryBlue;
     }
 
     return Padding(
@@ -416,7 +770,7 @@ class _ModalTestPageState extends State<ModalTestPage> {
           onTap: () => _selectOption(i),
           borderRadius: BorderRadius.circular(14),
           child: AnimatedContainer(
-            duration: const Duration(milliseconds: 180),
+            duration: _motionDuration,
             width: double.infinity,
             padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 14),
             decoration: BoxDecoration(
@@ -438,7 +792,7 @@ class _ModalTestPageState extends State<ModalTestPage> {
             child: Row(
               children: [
                 AnimatedContainer(
-                  duration: const Duration(milliseconds: 180),
+                  duration: _motionDuration,
                   width: 32,
                   height: 32,
                   alignment: Alignment.center,
@@ -457,19 +811,43 @@ class _ModalTestPageState extends State<ModalTestPage> {
                 ),
                 const SizedBox(width: 14),
                 Expanded(
-                  child: Text(
-                    _current.options[i],
-                    style: TextStyle(
-                      fontSize: 14.5,
-                      color: textColor,
-                      fontWeight: isSelected ? FontWeight.w600 : FontWeight.w500,
-                      height: 1.35,
-                    ),
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      if (_current.options[i].isNotEmpty)
+                        Text(
+                          _current.options[i],
+                          style: TextStyle(
+                            fontSize: 14.5,
+                            color: textColor,
+                            fontWeight: isSelected
+                                ? FontWeight.w600
+                                : FontWeight.w500,
+                            height: 1.35,
+                          ),
+                        ),
+                      if (i < _current.optionImages.length &&
+                          _current.optionImages[i] != null) ...[
+                        if (_current.options[i].isNotEmpty)
+                          const SizedBox(height: 8),
+                        _buildQuizImage(_current.optionImages[i]!, height: 160),
+                      ],
+                    ],
                   ),
                 ),
                 if (trailingIcon != null) ...[
                   const SizedBox(width: 10),
-                  Icon(trailingIcon, size: 22, color: trailingColor),
+                  AnimatedSwitcher(
+                    duration: _motionDuration,
+                    transitionBuilder: (child, animation) =>
+                        ScaleTransition(scale: animation, child: child),
+                    child: Icon(
+                      trailingIcon,
+                      key: ValueKey(trailingIcon),
+                      size: 22,
+                      color: trailingColor,
+                    ),
+                  ),
                 ],
               ],
             ),
@@ -482,12 +860,18 @@ class _ModalTestPageState extends State<ModalTestPage> {
   Widget _explanationBox() {
     if (!_current.hasExplanation) return const SizedBox.shrink();
 
-    final isCorrect = _selected == _current.correctIndex;
+    final isCorrect = _isSelectionCorrect(_current);
     final accent = isCorrect ? AppColors.emerald500 : const Color(0xFFF59E0B);
     final bg = isCorrect ? const Color(0xFFF0FDF4) : const Color(0xFFFFFBEB);
-    final border = isCorrect ? const Color(0xFFBBF7D0) : const Color(0xFFFDE68A);
-    final titleColor = isCorrect ? const Color(0xFF166534) : const Color(0xFF92400E);
-    final bodyColor = isCorrect ? const Color(0xFF14532D) : const Color(0xFF78350F);
+    final border = isCorrect
+        ? const Color(0xFFBBF7D0)
+        : const Color(0xFFFDE68A);
+    final titleColor = isCorrect
+        ? const Color(0xFF166534)
+        : const Color(0xFF92400E);
+    final bodyColor = isCorrect
+        ? const Color(0xFF14532D)
+        : const Color(0xFF78350F);
 
     return Container(
       width: double.infinity,
@@ -503,7 +887,9 @@ class _ModalTestPageState extends State<ModalTestPage> {
           Row(
             children: [
               Icon(
-                isCorrect ? Icons.check_circle_outline_rounded : Icons.lightbulb_outline_rounded,
+                isCorrect
+                    ? Icons.check_circle_outline_rounded
+                    : Icons.lightbulb_outline_rounded,
                 size: 20,
                 color: accent,
               ),
@@ -521,11 +907,7 @@ class _ModalTestPageState extends State<ModalTestPage> {
           const SizedBox(height: 8),
           Text(
             _current.explanation,
-            style: TextStyle(
-              fontSize: 13,
-              height: 1.5,
-              color: bodyColor,
-            ),
+            style: TextStyle(fontSize: 13, height: 1.5, color: bodyColor),
           ),
         ],
       ),
@@ -536,8 +918,8 @@ class _ModalTestPageState extends State<ModalTestPage> {
     return Container(
       padding: const EdgeInsets.symmetric(horizontal: 20, vertical: 14),
       decoration: BoxDecoration(
-        color: Colors.white,
-        border: const Border(top: BorderSide(color: AppColors.slate200)),
+        color: AppColors.quizChrome,
+        border: const Border(top: BorderSide(color: AppColors.quizChromeMuted)),
         boxShadow: [
           BoxShadow(
             color: Colors.black.withValues(alpha: 0.04),
@@ -559,11 +941,20 @@ class _ModalTestPageState extends State<ModalTestPage> {
                     child: OutlinedButton(
                       onPressed: _goPrev,
                       style: OutlinedButton.styleFrom(
-                        padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 14),
-                        side: const BorderSide(color: AppColors.slate300),
-                        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
+                        padding: const EdgeInsets.symmetric(
+                          horizontal: 16,
+                          vertical: 14,
+                        ),
+                        side: const BorderSide(color: AppColors.slate500),
+                        shape: RoundedRectangleBorder(
+                          borderRadius: BorderRadius.circular(12),
+                        ),
                       ),
-                      child: const Icon(Icons.arrow_back, size: 20, color: AppColors.slate600),
+                      child: const Icon(
+                        Icons.arrow_back,
+                        size: 20,
+                        color: AppColors.slate50,
+                      ),
                     ),
                   ),
                 Expanded(
@@ -573,32 +964,62 @@ class _ModalTestPageState extends State<ModalTestPage> {
                       onPressed: _isSubmitting ? null : _primaryButtonAction(),
                       style: ElevatedButton.styleFrom(
                         backgroundColor: _confirmed
-                            ? (_selected == _current.correctIndex ? AppColors.emerald600 : AppColors.primaryBlue)
+                            ? (!_current.isEssay &&
+                                      _isSelectionCorrect(_current)
+                                  ? AppColors.emerald600
+                                  : AppColors.primaryBlue)
                             : AppColors.primaryBlue,
                         foregroundColor: Colors.white,
-                        disabledBackgroundColor: AppColors.slate200,
-                        disabledForegroundColor: AppColors.slate400,
-                        elevation: _selected != null ? 2 : 0,
-                        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(14)),
+                        disabledBackgroundColor: AppColors.quizDisabledAction,
+                        disabledForegroundColor:
+                            AppColors.quizDisabledActionText,
+                        elevation: _hasCurrentAnswer ? 2 : 0,
+                        shape: RoundedRectangleBorder(
+                          borderRadius: BorderRadius.circular(14),
+                        ),
                       ),
                       child: _isSubmitting
                           ? const SizedBox(
                               width: 22,
                               height: 22,
-                              child: CircularProgressIndicator(strokeWidth: 2.5, color: Colors.white),
+                              child: CircularProgressIndicator(
+                                strokeWidth: 2.5,
+                                color: Colors.white,
+                              ),
                             )
-                          : Row(
-                              mainAxisAlignment: MainAxisAlignment.center,
-                              children: [
-                                Text(
-                                  _primaryButtonLabel(),
-                                  style: const TextStyle(fontWeight: FontWeight.w700, fontSize: 14),
-                                ),
-                                if (_confirmed || widget.reviewMode) ...[
-                                  const SizedBox(width: 8),
-                                  const Icon(Icons.arrow_forward_rounded, size: 18),
+                          : AnimatedSwitcher(
+                              duration: _motionDuration,
+                              transitionBuilder: (child, animation) =>
+                                  FadeTransition(
+                                    opacity: animation,
+                                    child: child,
+                                  ),
+                              child: Row(
+                                key: ValueKey(_primaryButtonLabel()),
+                                mainAxisAlignment: MainAxisAlignment.center,
+                                children: [
+                                  if (_hasCurrentAnswer &&
+                                      !_confirmed &&
+                                      !widget.reviewMode) ...[
+                                    const Icon(Icons.check_rounded, size: 18),
+                                    const SizedBox(width: 8),
+                                  ],
+                                  Text(
+                                    _primaryButtonLabel(),
+                                    style: const TextStyle(
+                                      fontWeight: FontWeight.w700,
+                                      fontSize: 14,
+                                    ),
+                                  ),
+                                  if (_confirmed || widget.reviewMode) ...[
+                                    const SizedBox(width: 8),
+                                    const Icon(
+                                      Icons.arrow_forward_rounded,
+                                      size: 18,
+                                    ),
+                                  ],
                                 ],
-                              ],
+                              ),
                             ),
                     ),
                   ),
@@ -613,21 +1034,51 @@ class _ModalTestPageState extends State<ModalTestPage> {
 
   VoidCallback? _primaryButtonAction() {
     if (widget.reviewMode) return _goNext;
-    if (!_confirmed) return _selected == null ? null : _confirmAnswer;
+    if (!_confirmed) return _hasCurrentAnswer ? _confirmAnswer : null;
     return _goNext;
   }
 
+  bool get _hasCurrentAnswer => _current.isEssay
+      ? _essayAnswerController.text.trim().isNotEmpty
+      : _selectedIndices.isNotEmpty;
+
   String _primaryButtonLabel() {
     if (widget.reviewMode) return _isLast ? 'Selesai' : 'Lanjut Pembahasan';
-    if (!_confirmed) return 'Konfirmasi Jawaban';
+    if (!_confirmed) {
+      if (_current.isEssay) {
+        return _hasCurrentAnswer ? 'Kirim Jawaban' : 'Tulis Jawaban';
+      }
+      if (_current.isMultipleAnswer && !_hasCurrentAnswer) {
+        return 'Pilih satu atau beberapa jawaban';
+      }
+      return _hasCurrentAnswer ? 'Konfirmasi Jawaban' : 'Pilih satu jawaban';
+    }
     return _isLast ? 'Lihat Hasil' : 'Lanjut ke Soal Berikutnya';
   }
 
   // ---------------- Result view ----------------
   Widget _buildResultView() {
-    final scorePercent = _submitResult?.nilaiAkhir ?? ((_correctCount / _questions.length) * 100).round();
-    final passed = _submitResult?.lulus ?? (scorePercent >= widget.module.kkmPercent);
-    final pesan = _submitResult?.pesan ?? (passed ? 'Selamat! Anda telah berhasil menyelesaikan kuis ini.' : 'Jangan berkecil hati, pelajari kembali materi dan coba lagi.');
+    final totalPoin = _submitResult?.totalPoin ?? _totalPoinNonEssay;
+    final poinDapat = _submitResult?.poinDapat ?? _poinDapatLokal;
+    final scorePercent =
+        _submitResult?.nilaiAkhir ??
+        (totalPoin > 0 ? (poinDapat / totalPoin * 100).round() : 0);
+    final passed =
+        _submitResult?.lulus ?? (scorePercent >= widget.module.kkmPercent);
+    final pesanDariApi = _submitResult?.pesan.trim();
+    final pesan = pesanDariApi != null && pesanDariApi.isNotEmpty
+        ? pesanDariApi
+        : passed
+        ? 'Selamat! Nilaimu sudah memenuhi KKM. Pertahankan semangat belajarmu!'
+        : 'Belum lulus kali ini. Pelajari kembali materi yang belum dikuasai, lalu coba lagi. Jangan menyerah, kamu pasti bisa!';
+    final jumlahBenar =
+        _submitResult?.hasilPerSoal.where((hasil) => hasil.benar).length ??
+        _correctByQuestion.values.where((benar) => benar).length;
+    final jumlahSoalDinilai = _questions.where((soal) => !soal.isEssay).length;
+    final jumlahSalah = (jumlahSoalDinilai - jumlahBenar).clamp(
+      0,
+      jumlahSoalDinilai,
+    );
 
     return SingleChildScrollView(
       padding: const EdgeInsets.symmetric(horizontal: 20, vertical: 32),
@@ -637,9 +1088,9 @@ class _ModalTestPageState extends State<ModalTestPage> {
           child: Container(
             padding: const EdgeInsets.all(28),
             decoration: BoxDecoration(
-              color: Colors.white,
+              color: AppColors.quizSurface,
               borderRadius: BorderRadius.circular(20),
-              border: Border.all(color: AppColors.slate200),
+              border: Border.all(color: AppColors.quizBorder),
               boxShadow: [
                 BoxShadow(
                   color: Colors.black.withValues(alpha: 0.05),
@@ -655,7 +1106,9 @@ class _ModalTestPageState extends State<ModalTestPage> {
                   height: 100,
                   decoration: BoxDecoration(
                     shape: BoxShape.circle,
-                    color: passed ? const Color(0xFFECFDF5) : const Color(0xFFFFFBEB),
+                    color: passed
+                        ? const Color(0xFFECFDF5)
+                        : const Color(0xFFFFFBEB),
                     border: Border.all(
                       color: passed ? AppColors.emerald300 : AppColors.amber300,
                       width: 3,
@@ -667,14 +1120,16 @@ class _ModalTestPageState extends State<ModalTestPage> {
                       style: TextStyle(
                         fontSize: 34,
                         fontWeight: FontWeight.w800,
-                        color: passed ? AppColors.emerald700 : AppColors.amber800,
+                        color: passed
+                            ? AppColors.emerald700
+                            : AppColors.amber800,
                       ),
                     ),
                   ),
                 ),
                 const SizedBox(height: 16),
                 Text(
-                  passed ? 'Kuis Tuntas! 🎉' : 'Belum Mencapai KKM',
+                  passed ? 'Kuis Tuntas! 🎉' : 'Belum Lulus',
                   style: const TextStyle(
                     fontSize: 20,
                     fontWeight: FontWeight.w800,
@@ -687,44 +1142,105 @@ class _ModalTestPageState extends State<ModalTestPage> {
                   textAlign: TextAlign.center,
                   style: const TextStyle(
                     fontSize: 13,
-                    color: AppColors.slate500,
+                    color: AppColors.slate600,
                     height: 1.45,
                   ),
                 ),
+                if (totalPoin > 0) ...[
+                  const SizedBox(height: 12),
+                  Text(
+                    'Poin diperoleh: $poinDapat / $totalPoin',
+                    style: const TextStyle(
+                      fontSize: 13,
+                      fontWeight: FontWeight.w700,
+                      color: AppColors.slate700,
+                    ),
+                  ),
+                ],
                 const SizedBox(height: 20),
 
                 // Stat Breakdown
                 Container(
-                  padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 12),
+                  padding: const EdgeInsets.symmetric(
+                    horizontal: 16,
+                    vertical: 12,
+                  ),
                   decoration: BoxDecoration(
-                    color: AppColors.slate50,
+                    color: AppColors.quizOptionSurface,
                     borderRadius: BorderRadius.circular(14),
-                    border: Border.all(color: AppColors.slate200),
+                    border: Border.all(color: AppColors.quizBorder),
                   ),
                   child: Row(
                     mainAxisAlignment: MainAxisAlignment.spaceAround,
                     children: [
                       Column(
                         children: [
-                          const Text('Benar', style: TextStyle(fontSize: 11, color: AppColors.slate500)),
+                          const Text(
+                            'Benar',
+                            style: TextStyle(
+                              fontSize: 11,
+                              color: AppColors.slate600,
+                            ),
+                          ),
                           const SizedBox(height: 2),
-                          Text('$_correctCount', style: const TextStyle(fontSize: 16, fontWeight: FontWeight.w700, color: AppColors.emerald700)),
+                          Text(
+                            '$jumlahBenar',
+                            style: const TextStyle(
+                              fontSize: 16,
+                              fontWeight: FontWeight.w700,
+                              color: AppColors.emerald700,
+                            ),
+                          ),
                         ],
                       ),
-                      Container(width: 1, height: 28, color: AppColors.slate200),
+                      Container(
+                        width: 1,
+                        height: 28,
+                        color: AppColors.quizBorder,
+                      ),
                       Column(
                         children: [
-                          const Text('Salah', style: TextStyle(fontSize: 11, color: AppColors.slate500)),
+                          const Text(
+                            'Salah',
+                            style: TextStyle(
+                              fontSize: 11,
+                              color: AppColors.slate600,
+                            ),
+                          ),
                           const SizedBox(height: 2),
-                          Text('${_questions.length - _correctCount}', style: const TextStyle(fontSize: 16, fontWeight: FontWeight.w700, color: AppColors.rose500)),
+                          Text(
+                            '$jumlahSalah',
+                            style: const TextStyle(
+                              fontSize: 16,
+                              fontWeight: FontWeight.w700,
+                              color: AppColors.rose500,
+                            ),
+                          ),
                         ],
                       ),
-                      Container(width: 1, height: 28, color: AppColors.slate200),
+                      Container(
+                        width: 1,
+                        height: 28,
+                        color: AppColors.quizBorder,
+                      ),
                       Column(
                         children: [
-                          const Text('KKM', style: TextStyle(fontSize: 11, color: AppColors.slate500)),
+                          const Text(
+                            'KKM',
+                            style: TextStyle(
+                              fontSize: 11,
+                              color: AppColors.slate600,
+                            ),
+                          ),
                           const SizedBox(height: 2),
-                          Text('${widget.module.kkmPercent}%', style: const TextStyle(fontSize: 16, fontWeight: FontWeight.w700, color: AppColors.slate800)),
+                          Text(
+                            '${widget.module.kkmPercent}%',
+                            style: const TextStyle(
+                              fontSize: 16,
+                              fontWeight: FontWeight.w700,
+                              color: AppColors.slate800,
+                            ),
+                          ),
                         ],
                       ),
                     ],
@@ -738,11 +1254,16 @@ class _ModalTestPageState extends State<ModalTestPage> {
                   child: ElevatedButton.icon(
                     onPressed: _restart,
                     icon: const Icon(Icons.replay_rounded, size: 18),
-                    label: const Text('Ulangi Kuis', style: TextStyle(fontWeight: FontWeight.w700)),
+                    label: const Text(
+                      'Ulangi Kuis',
+                      style: TextStyle(fontWeight: FontWeight.w700),
+                    ),
                     style: ElevatedButton.styleFrom(
                       backgroundColor: widget.module.accentColor,
                       foregroundColor: Colors.white,
-                      shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
+                      shape: RoundedRectangleBorder(
+                        borderRadius: BorderRadius.circular(12),
+                      ),
                       elevation: 1,
                     ),
                   ),
@@ -756,9 +1277,14 @@ class _ModalTestPageState extends State<ModalTestPage> {
                     style: OutlinedButton.styleFrom(
                       foregroundColor: AppColors.slate700,
                       side: const BorderSide(color: AppColors.slate300),
-                      shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
+                      shape: RoundedRectangleBorder(
+                        borderRadius: BorderRadius.circular(12),
+                      ),
                     ),
-                    child: const Text('Kembali ke Daftar Kuis', style: TextStyle(fontWeight: FontWeight.w600)),
+                    child: const Text(
+                      'Kembali ke Daftar Kuis',
+                      style: TextStyle(fontWeight: FontWeight.w600),
+                    ),
                   ),
                 ),
               ],

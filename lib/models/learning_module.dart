@@ -13,7 +13,6 @@ class LearningModule {
   final Color iconBg;
   final Color iconBorder;
   final Color accentColor; // warna untuk kuis
-  final String level; // Pemula
   final String duration; // 15 mnt
   final String title;
   final String description;
@@ -39,7 +38,6 @@ class LearningModule {
     required this.iconBg,
     required this.iconBorder,
     required this.accentColor,
-    required this.level,
     required this.duration,
     required this.title,
     required this.description,
@@ -56,7 +54,7 @@ class LearningModule {
   });
 
   /// Parse dari API Laravel response.
-  /// API returns: { id, id_materi, judul, deskripsi, kategori, level, estimasi_waktu, kuis, attachments }
+  /// API returns: { id, id_materi, judul, deskripsi, kategori, estimasi_waktu, kuis, attachments }
   static LearningModule fromJson(Map<String, dynamic> json) {
     final kategoriBab = json['kategori'] as String? ?? 'HTML Dasar';
     final category = _mapKategori(kategoriBab);
@@ -73,7 +71,6 @@ class LearningModule {
       iconBg: _getColorForCategory(category)['bg'] as Color,
       iconBorder: _getColorForCategory(category)['border'] as Color,
       accentColor: accentColor,
-      level: json['level'] as String? ?? 'Pemula',
       duration: '${json['estimasi_waktu'] ?? 15} mnt',
       title: json['judul'] as String? ?? 'Untitled',
       description: json['deskripsi'] as String? ?? '',
