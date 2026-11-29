@@ -1,9 +1,13 @@
 import 'package:flutter/material.dart';
 
 import 'pages/splash_page.dart';
-import 'theme/app_colors.dart';
+import 'services/api_service.dart';
+import 'services/theme_service.dart';
+import 'theme/app_theme.dart';
 
-void main() {
+void main() async {
+  WidgetsFlutterBinding.ensureInitialized();
+  await ThemeService.init();
   runApp(const DebugTikApp());
 }
 
@@ -12,16 +16,20 @@ class DebugTikApp extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    return MaterialApp(
-      title: 'DebugTIK',
-      debugShowCheckedModeBanner: false,
-      theme: ThemeData(
-        useMaterial3: true,
-        fontFamily: 'Inter',
-        scaffoldBackgroundColor: AppColors.slate50,
-        colorScheme: ColorScheme.fromSeed(seedColor: AppColors.sky600),
-      ),
-      home: const SplashPage(),
+    return ValueListenableBuilder<ThemeMode>(
+      valueListenable: ThemeService.themeModeNotifier,
+      builder: (context, currentMode, _) {
+        return MaterialApp(
+          title: 'DebugTIK',
+          debugShowCheckedModeBanner: false,
+          navigatorKey: navigatorKey, // global key untuk redirect 401
+          theme: AppTheme.lightTheme,
+          darkTheme: AppTheme.darkTheme,
+          themeMode: currentMode,
+          themeAnimationDuration: const Duration(milliseconds: 220),
+          home: const SplashPage(),
+        );
+      },
     );
   }
 }

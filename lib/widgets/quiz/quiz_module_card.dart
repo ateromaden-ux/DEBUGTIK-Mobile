@@ -2,250 +2,647 @@ import 'package:flutter/material.dart';
 
 import '../../models/quiz.dart';
 import '../../theme/app_colors.dart';
+import '../module_card.dart';
 
-/// Kartu satu modul kuis. Tampilannya berbeda tergantung [QuizStatus]:
-/// - completed: nilai + tombol Pembahasan/Ulangi Kuis
-/// - newChallenge: badge "wajib" + tombol besar Mulai Kuis
-/// - needsImprovement: nilai + tombol Perbaiki Nilai
+/// Kartu satu modul kuis dengan tampilan modern selaras dengan kartu modul:
+/// - Variasi warna unik tiap kuis (Blue, Teal, Purple, Amber, Cyan, Emerald, Rose, Indigo)
+/// - Ikon kuis solid di kiri atas
+/// - Badge kode kuis + tombol panah solid di kanan atas
+/// - Pola dot matrix di sudut kanan atas
+/// - Info meta kuis (jumlah soal & KKM)
+/// - Progress bar skor nilai jika sudah pernah dikerjakan
+/// - Kotak "EVALUASI PEMAHAMAN" interaktif
+/// - Footer dengan pill status (Lulus / Perlu Perbaikan / Siap Dikerjakan) dan tombol aksi
 class QuizModuleCard extends StatelessWidget {
   final QuizModule module;
+  final int? index;
   final VoidCallback onStart;
   final VoidCallback? onReview;
+  final bool compact;
 
   const QuizModuleCard({
     super.key,
     required this.module,
+    this.index,
     required this.onStart,
     this.onReview,
+    this.compact = false,
   });
+
+  ModuleCardTheme _getTheme() {
+    final idx = index ?? (int.tryParse(module.materiId) ?? 0);
+    return kCardThemes[idx.abs() % kCardThemes.length];
+  }
 
   @override
   Widget build(BuildContext context) {
+    final theme = _getTheme();
+    final isCompleted = module.status == QuizStatus.completed;
+    final isImprovement = module.status == QuizStatus.needsImprovement;
     final isNew = module.status == QuizStatus.newChallenge;
+    final statusColor = isCompleted
+        ? const Color(0xFF047857)
+        : isImprovement
+        ? const Color(0xFFB45309)
+        : const Color(0xFFB91C1C);
+    final statusBackground = isCompleted
+        ? const Color(0xFFECFDF5)
+        : isImprovement
+        ? const Color(0xFFFFFBEB)
+        : const Color(0xFFFEF2F2);
+    final statusBorder = isCompleted
+        ? const Color(0xFFA7F3D0)
+        : isImprovement
+        ? const Color(0xFFFDE68A)
+        : const Color(0xFFFECACA);
+
+    final codeLabel = module.idKuis.isNotEmpty
+        ? module.idKuis
+        : (module.materiId.isNotEmpty ? 'KUIS-${module.materiId}' : 'KUIS-TIK');
+
+    if (compact) {
+      return _buildCompactCard(
+        context,
+        theme: theme,
+        isCompleted: isCompleted,
+        isImprovement: isImprovement,
+        isNew: isNew,
+        statusColor: statusColor,
+        statusBorder: statusBorder,
+        codeLabel: codeLabel,
+      );
+    }
+
     return Container(
-      width: double.infinity,
-      padding: const EdgeInsets.all(16),
       decoration: BoxDecoration(
-        color: Colors.white,
-        borderRadius: BorderRadius.circular(16),
+        color: AppColors.cardBackground(context),
+        borderRadius: BorderRadius.circular(20),
+        border: Border.all(
+          color: isCompleted
+              ? const Color(0xFFA7F3D0)
+              : isNew
+              ? statusBorder
+              : (Theme.of(context).brightness == Brightness.dark
+                    ? const Color(0xFF334155)
+                    : theme.borderColor),
+          width: 1.2,
+        ),
         boxShadow: [
-          BoxShadow(color: Colors.black.withOpacity(isNew ? 0.06 : 0.04), blurRadius: isNew ? 10 : 6),
-        ],
-      ),
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          _buildHeaderRow(),
-          const SizedBox(height: 10),
-          _buildDetailChips(),
-          const SizedBox(height: 10),
-          _buildTopicBox(),
-          const SizedBox(height: 12),
-          _buildActions(),
-        ],
-      ),
-    );
-  }
-
-  Widget _buildHeaderRow() {
-    return Row(
-      crossAxisAlignment: CrossAxisAlignment.start,
-      children: [
-        Expanded(
-          child: Column(
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: [
-              Row(
-                children: [
-                  Text(module.materialId,
-                      style: TextStyle(
-                          fontFamily: 'monospace', fontSize: 11, fontWeight: FontWeight.w700, color: module.accentColor)),
-                  const SizedBox(width: 6),
-                  _statusBadge(),
-                ],
-              ),
-              const SizedBox(height: 3),
-              Text(module.title,
-                  style: const TextStyle(fontSize: 14, fontWeight: FontWeight.w700, color: AppColors.slate900)),
-            ],
+          BoxShadow(
+            color: theme.primary.withValues(alpha: 0.05),
+            blurRadius: 10,
+            offset: const Offset(0, 3),
           ),
-        ),
-        if (module.status != QuizStatus.newChallenge) _scoreColumn(),
-      ],
-    );
-  }
-
-  Widget _statusBadge() {
-    switch (module.status) {
-      case QuizStatus.completed:
-        return _pill('STATUS: SELESAI', bg: AppColors.emerald50, fg: AppColors.emerald700);
-      case QuizStatus.newChallenge:
-        return _pill('TANTANGAN BARU', bg: AppColors.sky600, fg: Colors.white);
-      case QuizStatus.needsImprovement:
-        return _pill('EVALUASI DRAF', bg: AppColors.slate100, fg: AppColors.slate700);
-    }
-  }
-
-  Widget _pill(String text, {required Color bg, required Color fg}) {
-    return Container(
-      padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 2),
-      decoration: BoxDecoration(color: bg, borderRadius: BorderRadius.circular(999)),
-      child: Text(text, style: TextStyle(fontSize: 9, fontWeight: FontWeight.w800, color: fg, letterSpacing: 0.3)),
-    );
-  }
-
-  Widget _scoreColumn() {
-    final color = module.status == QuizStatus.completed ? AppColors.emerald700 : AppColors.sky700;
-    return Column(
-      crossAxisAlignment: CrossAxisAlignment.end,
-      children: [
-        Text.rich(
-          TextSpan(
-            text: '${module.score}',
-            style: TextStyle(fontSize: 20, fontWeight: FontWeight.w800, color: color, height: 1),
-            children: [
-              const TextSpan(text: '/100', style: TextStyle(fontSize: 11, color: AppColors.slate500, fontWeight: FontWeight.normal)),
-            ],
-          ),
-        ),
-        const SizedBox(height: 2),
-        Text(
-          module.status == QuizStatus.completed
-              ? '${module.correctCount}/${module.totalQuestions} Benar'
-              : 'Perlu Peningkatan',
-          style: TextStyle(fontSize: 10, fontWeight: FontWeight.w600, color: color),
-        ),
-      ],
-    );
-  }
-
-  Widget _buildDetailChips() {
-    final chips = <Widget>[
-      _detailChip(Icons.format_list_numbered, '${module.totalQuestions} Butir Soal'),
-      _detailChip(Icons.timer, 'Est. ${module.estimatedMinutes} Menit'),
-    ];
-    if (module.status == QuizStatus.newChallenge) {
-      chips.add(_detailChip(Icons.new_releases, 'Belum Dikerjakan', color: AppColors.sky600));
-    } else {
-      chips.add(_detailChip(Icons.flag, 'KKM ${module.kkmPercent}%'));
-    }
-    return Wrap(spacing: 8, runSpacing: 8, children: chips);
-  }
-
-  Widget _detailChip(IconData icon, String label, {Color? color}) {
-    return Container(
-      padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 5),
-      decoration: BoxDecoration(color: AppColors.slate50, borderRadius: BorderRadius.circular(6)),
-      child: Row(
-        mainAxisSize: MainAxisSize.min,
-        children: [
-          Icon(icon, size: 14, color: color ?? AppColors.slate500),
-          const SizedBox(width: 4),
-          Text(label, style: TextStyle(fontSize: 11, color: color ?? AppColors.slate600)),
         ],
       ),
-    );
-  }
-
-  Widget _buildTopicBox() {
-    return Container(
-      width: double.infinity,
-      padding: const EdgeInsets.all(10),
-      decoration: BoxDecoration(color: AppColors.slate50, borderRadius: BorderRadius.circular(10)),
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          Text(module.topicLabel.toUpperCase(),
-              style: const TextStyle(fontSize: 10, fontWeight: FontWeight.w700, color: AppColors.slate500, letterSpacing: 0.3)),
-          const SizedBox(height: 4),
-          if (module.topicChips.isNotEmpty)
-            Wrap(
-              spacing: 4,
-              runSpacing: 4,
-              crossAxisAlignment: WrapCrossAlignment.center,
-              children: [
-                ...module.topicChips.map(
-                  (c) => Container(
-                    padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 2),
-                    decoration: BoxDecoration(color: AppColors.slate100, borderRadius: BorderRadius.circular(4)),
-                    child: Text(c, style: const TextStyle(fontFamily: 'monospace', fontSize: 11, color: AppColors.slate800)),
-                  ),
-                ),
-                if (module.topicNote != null)
-                  Text(module.topicNote!, style: const TextStyle(fontSize: 11, color: AppColors.slate500)),
-              ],
-            )
-          else if (module.topicNote != null)
-            Text(module.topicNote!, style: const TextStyle(fontSize: 12, color: AppColors.slate700, height: 1.4)),
-        ],
-      ),
-    );
-  }
-
-  Widget _buildActions() {
-    switch (module.status) {
-      case QuizStatus.completed:
-        return Row(
+      child: ClipRRect(
+        borderRadius: BorderRadius.circular(20),
+        child: Stack(
           children: [
-            Expanded(
-              child: OutlinedButton.icon(
-                onPressed: onReview,
-                icon: const Icon(Icons.history_edu, size: 17),
-                label: const Text('Pembahasan'),
-                style: OutlinedButton.styleFrom(
-                  foregroundColor: AppColors.slate700,
-                  side: const BorderSide(color: AppColors.slate200),
-                  padding: const EdgeInsets.symmetric(vertical: 10),
-                  shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(10)),
+            // ── Dekorasi Dot Grid di sudut kanan atas ──
+            Positioned(
+              right: 10,
+              top: 10,
+              child: CustomPaint(
+                size: const Size(64, 64),
+                painter: DotGridPainter(
+                  color: theme.dotColor.withValues(alpha: 0.35),
                 ),
               ),
             ),
-            const SizedBox(width: 8),
-            Expanded(
-              child: OutlinedButton.icon(
-                onPressed: onStart,
-                icon: const Icon(Icons.replay, size: 17),
-                label: const Text('Ulangi Kuis'),
-                style: OutlinedButton.styleFrom(
-                  foregroundColor: AppColors.sky700,
-                  side: const BorderSide(color: AppColors.slate200),
-                  padding: const EdgeInsets.symmetric(vertical: 10),
-                  shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(10)),
+
+            // ── Konten Kartu ──
+            Material(
+              color: Colors.transparent,
+              child: InkWell(
+                onTap: onStart,
+                splashColor: theme.primary.withValues(alpha: 0.08),
+                highlightColor: theme.primary.withValues(alpha: 0.04),
+                child: Padding(
+                  padding: const EdgeInsets.all(16.0),
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      // ── Header: Ikon Kuis Solid + Kode Badge + Tombol Panah Solid ──
+                      Row(
+                        crossAxisAlignment: CrossAxisAlignment.center,
+                        children: [
+                          Container(
+                            width: 44,
+                            height: 44,
+                            decoration: BoxDecoration(
+                              color: theme.primary,
+                              borderRadius: BorderRadius.circular(14),
+                              boxShadow: [
+                                BoxShadow(
+                                  color: theme.primary.withValues(alpha: 0.28),
+                                  blurRadius: 8,
+                                  offset: const Offset(0, 3),
+                                ),
+                              ],
+                            ),
+                            child: const Icon(
+                              Icons.quiz_rounded,
+                              color: Colors.white,
+                              size: 22,
+                            ),
+                          ),
+                          const Spacer(),
+
+                          // Badge Kode Kuis
+                          Container(
+                            padding: const EdgeInsets.symmetric(
+                              horizontal: 10,
+                              vertical: 4,
+                            ),
+                            decoration: BoxDecoration(
+                              color: theme.primary.withValues(alpha: 0.08),
+                              borderRadius: BorderRadius.circular(8),
+                              border: Border.all(
+                                color: theme.primary.withValues(alpha: 0.25),
+                              ),
+                            ),
+                            child: Text(
+                              codeLabel,
+                              style: TextStyle(
+                                fontSize: 11,
+                                fontWeight: FontWeight.w700,
+                                color: theme.primary,
+                                letterSpacing: 0.5,
+                              ),
+                            ),
+                          ),
+                          const SizedBox(width: 8),
+
+                          // Tombol Panah Solid (↗)
+                          Container(
+                            width: 28,
+                            height: 28,
+                            decoration: BoxDecoration(
+                              color: theme.primary,
+                              borderRadius: BorderRadius.circular(8),
+                            ),
+                            child: const Icon(
+                              Icons.north_east_rounded,
+                              size: 15,
+                              color: Colors.white,
+                            ),
+                          ),
+                        ],
+                      ),
+                      const SizedBox(height: 14),
+
+                      // ── Judul Kuis ──
+                      Text(
+                        module.title,
+                        style: TextStyle(
+                          fontSize: 16.5,
+                          fontWeight: FontWeight.w700,
+                          color: AppColors.textPrimary(context),
+                          height: 1.3,
+                        ),
+                        maxLines: 2,
+                        overflow: TextOverflow.ellipsis,
+                      ),
+                      const SizedBox(height: 8),
+
+                      // ── Info Meta Kuis (Jumlah Soal & KKM) ──
+                      Row(
+                        children: [
+                          const Icon(
+                            Icons.help_outline_rounded,
+                            size: 14,
+                            color: AppColors.slate400,
+                          ),
+                          const SizedBox(width: 6),
+                          Text(
+                            '${module.totalQuestions} Soal • KKM ${module.kkmPercent}%',
+                            style: TextStyle(
+                              fontSize: 12,
+                              color: AppColors.textSecondary(context),
+                              fontWeight: FontWeight.w500,
+                            ),
+                          ),
+                        ],
+                      ),
+
+                      // ── Progress Nilai (Hanya jika sudah dikerjakan / ada skor) ──
+                      if (!isNew && module.score != null) ...[
+                        const SizedBox(height: 14),
+                        Row(
+                          mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                          children: [
+                            Text(
+                              'Nilai: ${module.score}/100',
+                              style: TextStyle(
+                                fontSize: 13,
+                                fontWeight: FontWeight.w800,
+                                color: isCompleted
+                                    ? const Color(0xFF059669)
+                                    : const Color(0xFFD97706),
+                              ),
+                            ),
+                            Text(
+                              isCompleted ? 'Lulus KKM' : 'Perlu Ditingkatkan',
+                              style: TextStyle(
+                                fontSize: 11.5,
+                                color: isCompleted
+                                    ? const Color(0xFF059669)
+                                    : const Color(0xFFD97706),
+                                fontWeight: FontWeight.w600,
+                              ),
+                            ),
+                          ],
+                        ),
+                        const SizedBox(height: 6),
+                        ClipRRect(
+                          borderRadius: BorderRadius.circular(6),
+                          child: LinearProgressIndicator(
+                            value: (module.score! / 100.0).clamp(0.0, 1.0),
+                            backgroundColor: const Color(0xFFF1F5F9),
+                            valueColor: AlwaysStoppedAnimation<Color>(
+                              isCompleted
+                                  ? const Color(0xFF10B981)
+                                  : const Color(0xFFF59E0B),
+                            ),
+                            minHeight: 6,
+                          ),
+                        ),
+                      ],
+                      const SizedBox(height: 14),
+
+                      // ── Kotak "EVALUASI PEMAHAMAN" / Status Selesai ──
+                      Container(
+                        width: double.infinity,
+                        padding: const EdgeInsets.symmetric(
+                          horizontal: 14,
+                          vertical: 11,
+                        ),
+                        decoration: BoxDecoration(
+                          color: isCompleted
+                              ? const Color(0xFFECFDF5)
+                              : isNew
+                              ? statusBackground
+                              : theme.lightBg,
+                          borderRadius: BorderRadius.circular(12),
+                          border: Border.all(
+                            color: isCompleted
+                                ? const Color(0xFFA7F3D0)
+                                : isNew
+                                ? statusBorder
+                                : theme.borderColor,
+                            width: 1,
+                          ),
+                        ),
+                        child: isCompleted
+                            ? Row(
+                                children: [
+                                  Container(
+                                    width: 8,
+                                    height: 8,
+                                    decoration: const BoxDecoration(
+                                      color: Color(0xFF10B981),
+                                      shape: BoxShape.circle,
+                                    ),
+                                  ),
+                                  const SizedBox(width: 8),
+                                  Expanded(
+                                    child: Text(
+                                      'Kuis telah diselesaikan dengan nilai ${module.score}!',
+                                      style: const TextStyle(
+                                        fontSize: 12,
+                                        fontWeight: FontWeight.w600,
+                                        color: Color(0xFF047857),
+                                      ),
+                                    ),
+                                  ),
+                                ],
+                              )
+                            : isNew
+                            ? Row(
+                                children: [
+                                  const Icon(
+                                    Icons.error_outline_rounded,
+                                    size: 16,
+                                    color: Color(0xFFB91C1C),
+                                  ),
+                                  const SizedBox(width: 8),
+                                  const Expanded(
+                                    child: Text(
+                                      'Belum dikerjakan. Mulai kuis untuk mendapatkan nilai.',
+                                      style: TextStyle(
+                                        fontSize: 12,
+                                        fontWeight: FontWeight.w600,
+                                        color: Color(0xFFB91C1C),
+                                      ),
+                                    ),
+                                  ),
+                                ],
+                              )
+                            : Column(
+                                crossAxisAlignment: CrossAxisAlignment.start,
+                                children: [
+                                  Row(
+                                    mainAxisAlignment:
+                                        MainAxisAlignment.spaceBetween,
+                                    children: [
+                                      Row(
+                                        children: [
+                                          Icon(
+                                            Icons.psychology_outlined,
+                                            size: 14,
+                                            color: theme.primary,
+                                          ),
+                                          const SizedBox(width: 5),
+                                          Text(
+                                            'EVALUASI PEMAHAMAN',
+                                            style: TextStyle(
+                                              fontSize: 10,
+                                              fontWeight: FontWeight.w800,
+                                              color: theme.primary,
+                                              letterSpacing: 0.6,
+                                            ),
+                                          ),
+                                        ],
+                                      ),
+                                      Text(
+                                        'Target ${module.kkmPercent}%',
+                                        style: TextStyle(
+                                          fontSize: 10.5,
+                                          fontWeight: FontWeight.w600,
+                                          color: theme.primary,
+                                        ),
+                                      ),
+                                    ],
+                                  ),
+                                  const SizedBox(height: 5),
+                                  Text(
+                                    module.topicNote ?? 'Jawab pertanyaan pilihan ganda untuk menguji pemahaman.',
+                                    style: const TextStyle(
+                                      fontSize: 12,
+                                      color: AppColors.slate800,
+                                      height: 1.3,
+                                      fontWeight: FontWeight.w600,
+                                    ),
+                                    maxLines: 1,
+                                    overflow: TextOverflow.ellipsis,
+                                  ),
+                                ],
+                              ),
+                      ),
+                      const SizedBox(height: 14),
+
+                      // ── Footer Row: Status Pill + Tombol Aksi ──
+                      Row(
+                        mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                        children: [
+                          // Status Pill
+                          Container(
+                            padding: const EdgeInsets.symmetric(
+                              horizontal: 10,
+                              vertical: 4,
+                            ),
+                            decoration: BoxDecoration(
+                              color: statusBackground,
+                              borderRadius: BorderRadius.circular(20),
+                              border: Border.all(color: statusBorder),
+                            ),
+                            child: Row(
+                              mainAxisSize: MainAxisSize.min,
+                              children: [
+                                Container(
+                                  width: 6,
+                                  height: 6,
+                                  decoration: BoxDecoration(
+                                    color: statusColor,
+                                    shape: BoxShape.circle,
+                                  ),
+                                ),
+                                const SizedBox(width: 6),
+                                Text(
+                                  isCompleted
+                                      ? 'Lulus'
+                                      : (isImprovement
+                                            ? 'Perlu Perbaikan'
+                                            : 'Belum dikerjakan'),
+                                  style: TextStyle(
+                                    fontSize: 11.5,
+                                    fontWeight: FontWeight.w600,
+                                    color: statusColor,
+                                  ),
+                                ),
+                              ],
+                            ),
+                          ),
+
+                          // Tombol Aksi "Mulai Kuis →" / "Ulangi →"
+                          Row(
+                            mainAxisSize: MainAxisSize.min,
+                            children: [
+                              Text(
+                                isCompleted
+                                    ? 'Ulangi'
+                                    : (isImprovement
+                                          ? 'Perbaiki'
+                                          : 'Mulai Kuis'),
+                                style: TextStyle(
+                                  fontSize: 13,
+                                  fontWeight: FontWeight.w700,
+                                  color: theme.primary,
+                                ),
+                              ),
+                              const SizedBox(width: 4),
+                              Icon(
+                                Icons.arrow_forward_rounded,
+                                size: 15,
+                                color: theme.primary,
+                              ),
+                            ],
+                          ),
+                        ],
+                      ),
+                    ],
+                  ),
                 ),
               ),
             ),
           ],
-        );
-      case QuizStatus.newChallenge:
-        return SizedBox(
-          width: double.infinity,
-          child: ElevatedButton.icon(
-            onPressed: onStart,
-            icon: const Text('Mulai Kuis', style: TextStyle(fontWeight: FontWeight.w700, fontSize: 13)),
-            label: const Icon(Icons.arrow_forward, size: 17),
-            style: ElevatedButton.styleFrom(
-              backgroundColor: AppColors.sky600,
-              foregroundColor: Colors.white,
-              padding: const EdgeInsets.symmetric(vertical: 12),
-              shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(10)),
+        ),
+      ),
+    );
+  }
+
+  Widget _buildCompactCard(
+    BuildContext context, {
+    required ModuleCardTheme theme,
+    required bool isCompleted,
+    required bool isImprovement,
+    required bool isNew,
+    required Color statusColor,
+    required Color statusBorder,
+    required String codeLabel,
+  }) {
+    final statusLabel = isCompleted
+        ? 'Lulus'
+        : isImprovement
+        ? 'Perlu diperbaiki'
+        : 'Belum dikerjakan';
+    final scoreColor = isCompleted ? AppColors.emerald500 : AppColors.amber500;
+
+    return Container(
+      decoration: BoxDecoration(
+        color: AppColors.cardBackground(context),
+        borderRadius: BorderRadius.circular(18),
+        border: Border.all(
+          color: isCompleted
+              ? AppColors.emerald200
+              : isNew
+              ? statusBorder
+              : (Theme.of(context).brightness == Brightness.dark
+                    ? AppColors.slate700
+                    : theme.borderColor),
+        ),
+        boxShadow: [
+          BoxShadow(
+            color: theme.primary.withValues(alpha: 0.06),
+            blurRadius: 10,
+            offset: const Offset(0, 3),
+          ),
+        ],
+      ),
+      child: Material(
+        color: Colors.transparent,
+        borderRadius: BorderRadius.circular(18),
+        child: InkWell(
+          onTap: onStart,
+          borderRadius: BorderRadius.circular(18),
+          child: Padding(
+            padding: const EdgeInsets.all(12),
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Row(
+                  children: [
+                    Container(
+                      width: 36,
+                      height: 36,
+                      decoration: BoxDecoration(
+                        color: theme.primary,
+                        borderRadius: BorderRadius.circular(12),
+                      ),
+                      child: const Icon(
+                        Icons.quiz_rounded,
+                        size: 20,
+                        color: Colors.white,
+                      ),
+                    ),
+                    const SizedBox(width: 8),
+                    Expanded(
+                      child: Text(
+                        codeLabel,
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                        style: TextStyle(
+                          color: theme.primary,
+                          fontSize: 10,
+                          fontWeight: FontWeight.w700,
+                        ),
+                      ),
+                    ),
+                    Icon(
+                      Icons.arrow_outward_rounded,
+                      size: 18,
+                      color: theme.primary,
+                    ),
+                  ],
+                ),
+                const SizedBox(height: 12),
+                Text(
+                  module.title,
+                  maxLines: 2,
+                  overflow: TextOverflow.ellipsis,
+                  style: TextStyle(
+                    color: AppColors.textPrimary(context),
+                    fontSize: 14,
+                    fontWeight: FontWeight.w700,
+                    height: 1.2,
+                  ),
+                ),
+                const SizedBox(height: 5),
+                Text(
+                  '${module.totalQuestions} soal · KKM ${module.kkmPercent}%',
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                  style: TextStyle(
+                    color: AppColors.textSecondary(context),
+                    fontSize: 11,
+                  ),
+                ),
+                const Spacer(),
+                if (!isNew && module.score != null) ...[
+                  Row(
+                    children: [
+                      Expanded(
+                        child: Text(
+                          'Nilai ${module.score}/100',
+                          style: TextStyle(
+                            color: scoreColor,
+                            fontSize: 11,
+                            fontWeight: FontWeight.w700,
+                          ),
+                        ),
+                      ),
+                      Icon(
+                        isCompleted
+                            ? Icons.check_circle_rounded
+                            : Icons.trending_up_rounded,
+                        size: 15,
+                        color: scoreColor,
+                      ),
+                    ],
+                  ),
+                  const SizedBox(height: 5),
+                  ClipRRect(
+                    borderRadius: BorderRadius.circular(6),
+                    child: LinearProgressIndicator(
+                      value: (module.score! / 100).clamp(0, 1),
+                      minHeight: 4,
+                      backgroundColor: AppColors.slate200,
+                      valueColor: AlwaysStoppedAnimation(scoreColor),
+                    ),
+                  ),
+                  const SizedBox(height: 8),
+                ],
+                Row(
+                  children: [
+                    Container(
+                      width: 7,
+                      height: 7,
+                      decoration: BoxDecoration(
+                        color: statusColor,
+                        shape: BoxShape.circle,
+                      ),
+                    ),
+                    const SizedBox(width: 6),
+                    Expanded(
+                      child: Text(
+                        statusLabel,
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                        style: TextStyle(
+                          color: statusColor,
+                          fontSize: 10,
+                          fontWeight: FontWeight.w600,
+                        ),
+                      ),
+                    ),
+                  ],
+                ),
+              ],
             ),
           ),
-        );
-      case QuizStatus.needsImprovement:
-        return SizedBox(
-          width: double.infinity,
-          child: OutlinedButton.icon(
-            onPressed: onStart,
-            icon: const Icon(Icons.upgrade, size: 17),
-            label: const Text('Perbaiki Nilai'),
-            style: OutlinedButton.styleFrom(
-              foregroundColor: AppColors.sky700,
-              side: const BorderSide(color: AppColors.slate200),
-              padding: const EdgeInsets.symmetric(vertical: 10),
-              shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(10)),
-            ),
-          ),
-        );
-    }
+        ),
+      ),
+    );
   }
 }
