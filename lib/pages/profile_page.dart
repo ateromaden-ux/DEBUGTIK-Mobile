@@ -278,88 +278,144 @@ class _ProfilePageState extends State<ProfilePage> {
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.center,
               children: [
-                // ─── AVATAR SECTION DENGAN BADGE KAMERA ───
-                Center(
-                  child: Stack(
-                    alignment: Alignment.bottomRight,
-                    children: [
-                      Container(
-                        width: 104,
-                        height: 104,
-                        decoration: BoxDecoration(
-                          shape: BoxShape.circle,
-                          color: scheme.secondaryContainer,
-                          border: Border.all(color: scheme.surface, width: 3),
-                          boxShadow: [
-                            BoxShadow(
-                              color: AppColors.slate900.withValues(alpha: 0.08),
-                              blurRadius: 16,
-                              offset: const Offset(0, 4),
-                            ),
-                          ],
-                        ),
-                        child: ClipOval(
-                          child: _isUploadingPhoto
-                              ? const Center(
-                                  child: CircularProgressIndicator(
-                                    strokeWidth: 2.5,
-                                  ),
-                                )
-                              : user.fotoProfil != null &&
-                                    user.fotoProfil!.isNotEmpty
-                              ? Image.network(
-                                  user.fotoProfil!,
-                                  fit: BoxFit.cover,
-                                  errorBuilder: (_, _, _) =>
-                                      _buildInitialsAvatar(user),
-                                )
-                              : _buildInitialsAvatar(user),
-                        ),
-                      ),
-                      IconButton.filled(
-                        onPressed: _isUploadingPhoto ? null : _pickImage,
-                        tooltip: 'Ubah foto profil',
-                        style: IconButton.styleFrom(
-                          backgroundColor: scheme.primary,
-                          foregroundColor: scheme.onPrimary,
-                          side: BorderSide(color: scheme.surface, width: 2),
-                          minimumSize: const Size(48, 48),
-                          maximumSize: const Size(48, 48),
-                        ),
-                        icon: const Icon(Icons.camera_alt_rounded, size: 20),
+                Container(
+                  width: double.infinity,
+                  padding: const EdgeInsets.all(18),
+                  decoration: BoxDecoration(
+                    color: scheme.primary,
+                    borderRadius: BorderRadius.circular(20),
+                    boxShadow: [
+                      BoxShadow(
+                        color: scheme.primary.withValues(alpha: 0.2),
+                        blurRadius: 16,
+                        offset: const Offset(0, 6),
                       ),
                     ],
                   ),
-                ),
-                const SizedBox(height: 12),
-                Text(
-                  user.name,
-                  style: TextStyle(
-                    fontSize: 18,
-                    fontWeight: FontWeight.w700,
-                    color: AppColors.textPrimary(context),
-                  ),
-                ),
-                const SizedBox(height: 4),
-                Container(
-                  padding: const EdgeInsets.symmetric(
-                    horizontal: 10,
-                    vertical: 3,
-                  ),
-                  decoration: BoxDecoration(
-                    color: scheme.secondaryContainer,
-                    borderRadius: BorderRadius.circular(20),
-                    border: Border.all(color: scheme.outlineVariant),
-                  ),
-                  child: Text(
-                    user.kelas != null && user.kelas!.isNotEmpty
-                        ? user.kelas!
-                        : 'Siswa',
-                    style: TextStyle(
-                      fontSize: 12,
-                      fontWeight: FontWeight.w600,
-                      color: scheme.onSecondaryContainer,
-                    ),
+                  child: Row(
+                    children: [
+                      Stack(
+                        alignment: Alignment.bottomRight,
+                        children: [
+                          Container(
+                            width: 82,
+                            height: 82,
+                            decoration: BoxDecoration(
+                              shape: BoxShape.circle,
+                              color: scheme.surface,
+                              border: Border.all(
+                                color: Colors.white.withValues(alpha: 0.72),
+                                width: 3,
+                              ),
+                            ),
+                            child: ClipOval(
+                              child: _isUploadingPhoto
+                                  ? const Center(
+                                      child: CircularProgressIndicator(
+                                        strokeWidth: 2.5,
+                                      ),
+                                    )
+                                  : user.fotoProfil != null &&
+                                        user.fotoProfil!.isNotEmpty
+                                  ? Image.network(
+                                      user.fotoProfil!,
+                                      fit: BoxFit.cover,
+                                      errorBuilder: (_, _, _) =>
+                                          _buildInitialsAvatar(user),
+                                    )
+                                  : _buildInitialsAvatar(user),
+                            ),
+                          ),
+                          IconButton.filled(
+                            onPressed: _isUploadingPhoto ? null : _pickImage,
+                            tooltip: 'Ubah foto profil',
+                            style: IconButton.styleFrom(
+                              backgroundColor: scheme.surface,
+                              foregroundColor: scheme.primary,
+                              side: BorderSide(color: scheme.primary, width: 2),
+                              minimumSize: const Size(48, 48),
+                              maximumSize: const Size(48, 48),
+                            ),
+                            icon: const Icon(
+                              Icons.camera_alt_rounded,
+                              size: 18,
+                            ),
+                          ),
+                        ],
+                      ),
+                      const SizedBox(width: 16),
+                      Expanded(
+                        child: Column(
+                          crossAxisAlignment: CrossAxisAlignment.start,
+                          children: [
+                            Text(
+                              user.name,
+                              maxLines: 2,
+                              overflow: TextOverflow.ellipsis,
+                              style: Theme.of(context).textTheme.titleLarge
+                                  ?.copyWith(
+                                    color: scheme.onPrimary,
+                                    fontWeight: FontWeight.w800,
+                                    height: 1.15,
+                                  ),
+                            ),
+                            const SizedBox(height: 5),
+                            Text(
+                              user.email,
+                              maxLines: 1,
+                              overflow: TextOverflow.ellipsis,
+                              style: Theme.of(context).textTheme.bodySmall
+                                  ?.copyWith(
+                                    color: scheme.onPrimary.withValues(
+                                      alpha: 0.82,
+                                    ),
+                                  ),
+                            ),
+                            const SizedBox(height: 10),
+                            Container(
+                              padding: const EdgeInsets.symmetric(
+                                horizontal: 10,
+                                vertical: 5,
+                              ),
+                              decoration: BoxDecoration(
+                                color: Colors.white.withValues(alpha: 0.14),
+                                borderRadius: BorderRadius.circular(999),
+                                border: Border.all(
+                                  color: Colors.white.withValues(alpha: 0.24),
+                                ),
+                              ),
+                              child: Row(
+                                mainAxisSize: MainAxisSize.min,
+                                children: [
+                                  Icon(
+                                    Icons.school_rounded,
+                                    size: 14,
+                                    color: scheme.onPrimary,
+                                  ),
+                                  const SizedBox(width: 6),
+                                  Flexible(
+                                    child: Text(
+                                      user.kelas?.isNotEmpty == true
+                                          ? user.kelas!
+                                          : 'Siswa',
+                                      maxLines: 1,
+                                      overflow: TextOverflow.ellipsis,
+                                      style: Theme.of(context)
+                                          .textTheme
+                                          .labelMedium
+                                          ?.copyWith(
+                                            color: scheme.onPrimary,
+                                            fontWeight: FontWeight.w600,
+                                          ),
+                                    ),
+                                  ),
+                                ],
+                              ),
+                            ),
+                          ],
+                        ),
+                      ),
+                    ],
                   ),
                 ),
                 const SizedBox(height: 24),
@@ -480,12 +536,13 @@ class _ProfilePageState extends State<ProfilePage> {
                 const SizedBox(height: 20),
 
                 // ─── PENGATURAN TEMA CARD ───
-                Container(
-                  decoration: BoxDecoration(
-                    color: Theme.of(context).cardColor,
+                Material(
+                  color: scheme.surfaceContainerLow,
+                  shape: RoundedRectangleBorder(
                     borderRadius: BorderRadius.circular(16),
-                    border: Border.all(color: Theme.of(context).dividerColor),
+                    side: BorderSide(color: scheme.outlineVariant),
                   ),
+                  clipBehavior: Clip.antiAlias,
                   child: ValueListenableBuilder<ThemeMode>(
                     valueListenable: ThemeService.themeModeNotifier,
                     builder: (context, mode, _) {
@@ -537,12 +594,13 @@ class _ProfilePageState extends State<ProfilePage> {
                 const SizedBox(height: 12),
 
                 // ─── TOMBOL KELUAR CARD ───
-                Container(
-                  decoration: BoxDecoration(
-                    color: scheme.surfaceContainerLow,
+                Material(
+                  color: scheme.surfaceContainerLow,
+                  shape: RoundedRectangleBorder(
                     borderRadius: BorderRadius.circular(16),
-                    border: Border.all(color: scheme.outlineVariant),
+                    side: BorderSide(color: scheme.outlineVariant),
                   ),
+                  clipBehavior: Clip.antiAlias,
                   child: ListTile(
                     contentPadding: const EdgeInsets.symmetric(
                       horizontal: 16,

@@ -8,7 +8,7 @@ import '../widgets/progress/leaderboard_card.dart';
 import '../widgets/progress/progress_stat_grid.dart';
 import '../widgets/progress/student_profile_card.dart';
 import '../widgets/progress/weekly_activity_card.dart';
-import 'login_page.dart';
+import 'leaderboard_page.dart';
 
 /// Halaman Progres (tab index 3).
 /// Menampilkan profil siswa (tanpa level & SIS), statistik belajar,
@@ -30,7 +30,15 @@ class _ProgresPageState extends State<ProgresPage> {
   int _kuisSelesai = 0;
   double _nilaiRerata = 0.0;
 
-  List<bool> _activeDays = const [false, false, false, false, false, false, false];
+  List<bool> _activeDays = const [
+    false,
+    false,
+    false,
+    false,
+    false,
+    false,
+    false,
+  ];
   int _activeCount = 0;
   int _totalTarget = 7;
 
@@ -49,7 +57,10 @@ class _ProgresPageState extends State<ProgresPage> {
 
     try {
       final token = await AuthService.getToken();
-      final res = await ApiService.get('/student/auth/progres-belajar', token: token);
+      final res = await ApiService.get(
+        '/student/auth/progres-belajar',
+        token: token,
+      );
 
       if (res['success'] == true && res['data'] != null) {
         final data = res['data'] as Map<String, dynamic>;
@@ -64,7 +75,8 @@ class _ProgresPageState extends State<ProgresPage> {
             _materiSelesai = (data['materi_selesai'] as num?)?.toInt() ?? 0;
             _totalKuis = (data['total_kuis'] as num?)?.toInt() ?? 0;
             _kuisSelesai = (data['kuis_selesai'] as num?)?.toInt() ?? 0;
-            _nilaiRerata = (data['nilai_rerata_kuis'] as num?)?.toDouble() ?? 0.0;
+            _nilaiRerata =
+                (data['nilai_rerata_kuis'] as num?)?.toDouble() ?? 0.0;
             _activeDays = parsedDays.length == 7 ? parsedDays : _activeDays;
             _activeCount = (data['active_count'] as num?)?.toInt() ?? 0;
             _totalTarget = (data['total_target'] as num?)?.toInt() ?? 7;
@@ -84,15 +96,11 @@ class _ProgresPageState extends State<ProgresPage> {
           _kuisSelesai = (cached['kuis_selesai'] as num?)?.toInt() ?? 0;
           _nilaiRerata =
               (cached['nilai_rerata_kuis'] as num?)?.toDouble() ?? 0.0;
-          final rawActiveDays =
-              cached['active_days'] as List<dynamic>? ?? [];
+          final rawActiveDays = cached['active_days'] as List<dynamic>? ?? [];
           final parsedDays = rawActiveDays.map((d) => d == true).toList();
-          _activeDays =
-              parsedDays.length == 7 ? parsedDays : _activeDays;
-          _activeCount =
-              (cached['active_count'] as num?)?.toInt() ?? 0;
-          _totalTarget =
-              (cached['total_target'] as num?)?.toInt() ?? 7;
+          _activeDays = parsedDays.length == 7 ? parsedDays : _activeDays;
+          _activeCount = (cached['active_count'] as num?)?.toInt() ?? 0;
+          _totalTarget = (cached['total_target'] as num?)?.toInt() ?? 7;
           _isLoading = false;
         });
       } else if (mounted) {
@@ -105,7 +113,10 @@ class _ProgresPageState extends State<ProgresPage> {
     if (mounted) setState(() => _isLeaderboardLoading = true);
     try {
       final token = await AuthService.getToken();
-      final res = await ApiService.get('/student/auth/leaderboard', token: token);
+      final res = await ApiService.get(
+        '/student/auth/leaderboard',
+        token: token,
+      );
       if (res['success'] == true && res['data'] != null) {
         final data = res['data'] as Map<String, dynamic>;
         final rawList = data['leaderboard'] as List<dynamic>? ?? [];
@@ -128,36 +139,6 @@ class _ProgresPageState extends State<ProgresPage> {
     }
   }
 
-  Future<void> _confirmLogout() async {
-    final confirmed = await showDialog<bool>(
-      context: context,
-      builder: (dialogContext) => AlertDialog(
-        title: const Text('Keluar Akun?'),
-        content: const Text('Kamu perlu login ulang untuk mengakses DebugTIK lagi.'),
-        actions: [
-          TextButton(
-            onPressed: () => Navigator.pop(dialogContext, false),
-            child: const Text('Batal'),
-          ),
-          TextButton(
-            onPressed: () => Navigator.pop(dialogContext, true),
-            child: const Text('Keluar', style: TextStyle(color: Colors.red)),
-          ),
-        ],
-      ),
-    );
-
-    if (confirmed != true) return;
-
-    await AuthService.logout();
-    if (!mounted) return;
-
-    Navigator.of(context).pushAndRemoveUntil(
-      MaterialPageRoute(builder: (_) => const LoginPage()),
-      (route) => false,
-    );
-  }
-
   @override
   Widget build(BuildContext context) {
     return MainScaffold(
@@ -165,10 +146,7 @@ class _ProgresPageState extends State<ProgresPage> {
       headerSubtitle: 'Progres Belajar',
       body: RefreshIndicator(
         onRefresh: () async {
-          await Future.wait([
-            _fetchProgresData(),
-            _fetchLeaderboard(),
-          ]);
+          await Future.wait([_fetchProgresData(), _fetchLeaderboard()]);
         },
         child: ListView(
           physics: const AlwaysScrollableScrollPhysics(),
@@ -201,17 +179,16 @@ class _ProgresPageState extends State<ProgresPage> {
               leaderboard: _leaderboard,
               myRank: _myRank,
               isLoading: _isLeaderboardLoading,
-            ),
-            const SizedBox(height: 20),
-            Center(
-              child: TextButton.icon(
-                onPressed: _confirmLogout,
-                icon: const Icon(Icons.logout, size: 18, color: Colors.red),
-                label: const Text(
-                  'Keluar Akun',
-                  style: TextStyle(color: Colors.red, fontWeight: FontWeight.w600),
-                ),
-              ),
+              onTap: () {
+                Navigator.of(context).push(
+                  MaterialPageRoute<void>(
+                    builder: (_) => LeaderboardPage(
+                      initialLeaderboard: _leaderboard,
+                      initialMyRank: _myRank,
+                    ),
+                  ),
+                );
+              },
             ),
           ],
         ),

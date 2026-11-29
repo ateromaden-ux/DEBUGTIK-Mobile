@@ -54,7 +54,9 @@ class _ModalTestPageState extends State<ModalTestPage> {
   @override
   void initState() {
     super.initState();
-    _questions = widget.module.questions;
+    _questions = widget.reviewMode
+        ? List<QuizQuestion>.of(widget.module.questions)
+        : widget.module.questionsForAttempt();
     if (_questions.isNotEmpty) {
       _remainingSeconds = _timeLimitForQuestion(0) ?? 0;
       _startQuestionTimer();
@@ -143,7 +145,10 @@ class _ModalTestPageState extends State<ModalTestPage> {
       final text = index < question.options.length
           ? question.options[index]
           : '';
-      return text.isNotEmpty ? text : String.fromCharCode(65 + index);
+      final originalIndex = _originalOptionIndex(question, index);
+      return text.isNotEmpty
+          ? text
+          : String.fromCharCode(65 + originalIndex);
     }).toList();
 
     if (question.isMultipleAnswer) {
@@ -153,8 +158,16 @@ class _ModalTestPageState extends State<ModalTestPage> {
 
     final index = indices.first;
     final text = index < question.options.length ? question.options[index] : '';
-    final letter = String.fromCharCode(65 + index);
+    final letter = String.fromCharCode(
+      65 + _originalOptionIndex(question, index),
+    );
     _recordAnswer(question, answers, teks: text, pilihan: letter);
+  }
+
+  int _originalOptionIndex(QuizQuestion question, int displayedIndex) {
+    return displayedIndex < question.optionOriginalIndices.length
+        ? question.optionOriginalIndices[displayedIndex]
+        : displayedIndex;
   }
 
   void _confirmAnswer() {
@@ -286,6 +299,9 @@ class _ModalTestPageState extends State<ModalTestPage> {
   void _restart() {
     _jawabanList.clear();
     setState(() {
+      _questions = widget.reviewMode
+          ? List<QuizQuestion>.of(widget.module.questions)
+          : widget.module.questionsForAttempt();
       _index = 0;
       _selectedIndices = <int>{};
       _confirmed = false;
@@ -662,18 +678,6 @@ class _ModalTestPageState extends State<ModalTestPage> {
 
     if (!imageUri.hasScheme) {
       return apiUri.resolve(url.startsWith('/') ? url : '/$url').toString();
-    }
-
-    if (imageUri.host == 'localhost' ||
-        imageUri.host == '127.0.0.1' ||
-        imageUri.host == '::1') {
-      return imageUri
-          .replace(
-            scheme: apiUri.scheme,
-            host: apiUri.host,
-            port: apiUri.hasPort ? apiUri.port : null,
-          )
-          .toString();
     }
 
     return imageUri.toString();

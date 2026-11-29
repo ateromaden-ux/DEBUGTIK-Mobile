@@ -7,17 +7,21 @@ class LeaderboardCard extends StatelessWidget {
   final List<Map<String, dynamic>> leaderboard;
   final int? myRank;
   final bool isLoading;
+  final VoidCallback? onTap;
 
   const LeaderboardCard({
     super.key,
     required this.leaderboard,
     this.myRank,
     this.isLoading = false,
+    this.onTap,
   });
 
   @override
   Widget build(BuildContext context) {
     final colorScheme = Theme.of(context).colorScheme;
+    final visibleEntries = leaderboard.take(10).toList();
+    final canViewAll = !isLoading && leaderboard.isNotEmpty && onTap != null;
 
     return Container(
       decoration: BoxDecoration(
@@ -32,103 +36,128 @@ class LeaderboardCard extends StatelessWidget {
           ),
         ],
       ),
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          // ── Header ───────────────────────────────────────────────────────
-          Padding(
-            padding: const EdgeInsets.fromLTRB(16, 16, 16, 12),
-            child: Row(
-              children: [
-                const Icon(Icons.emoji_events_rounded, color: Color(0xFFF4B942), size: 22),
-                const SizedBox(width: 8),
-                Text(
-                  'Leaderboard Kuis',
-                  style: TextStyle(
-                    fontSize: 15,
-                    fontWeight: FontWeight.w700,
-                    color: AppColors.textPrimary(context),
+      child: Material(
+        color: Colors.transparent,
+        borderRadius: BorderRadius.circular(16),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            // ── Header ───────────────────────────────────────────────────────
+            Padding(
+              padding: const EdgeInsets.fromLTRB(16, 16, 16, 12),
+              child: Row(
+                children: [
+                  const Icon(
+                    Icons.emoji_events_rounded,
+                    color: Color(0xFFF4B942),
+                    size: 22,
                   ),
-                ),
-                const Spacer(),
-                if (myRank != null)
-                  Container(
-                    padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 4),
-                    decoration: BoxDecoration(
-                      color: colorScheme.primary.withValues(alpha: 0.1),
-                      borderRadius: BorderRadius.circular(20),
+                  const SizedBox(width: 8),
+                  Text(
+                    'Leaderboard Kuis',
+                    style: TextStyle(
+                      fontSize: 15,
+                      fontWeight: FontWeight.w700,
+                      color: AppColors.textPrimary(context),
                     ),
-                    child: Text(
-                      'Kamu #$myRank',
-                      style: TextStyle(
-                        fontSize: 12,
-                        fontWeight: FontWeight.w600,
-                        color: colorScheme.primary,
+                  ),
+                  const Spacer(),
+                  if (myRank != null)
+                    Container(
+                      padding: const EdgeInsets.symmetric(
+                        horizontal: 10,
+                        vertical: 4,
+                      ),
+                      decoration: BoxDecoration(
+                        color: colorScheme.primary.withValues(alpha: 0.1),
+                        borderRadius: BorderRadius.circular(20),
+                      ),
+                      child: Text(
+                        'Kamu #$myRank',
+                        style: TextStyle(
+                          fontSize: 12,
+                          fontWeight: FontWeight.w600,
+                          color: colorScheme.primary,
+                        ),
                       ),
                     ),
+                ],
+              ),
+            ),
+
+            const Divider(height: 1, thickness: 1, color: Color(0xFFF0F0F5)),
+
+            // ── Body ─────────────────────────────────────────────────────────
+            if (isLoading)
+              const Padding(
+                padding: EdgeInsets.symmetric(vertical: 24),
+                child: Center(child: CircularProgressIndicator()),
+              )
+            else if (leaderboard.isEmpty)
+              const Padding(
+                padding: EdgeInsets.symmetric(vertical: 24),
+                child: Center(
+                  child: Text(
+                    'Belum ada data nilai kuis.',
+                    style: TextStyle(color: Colors.grey, fontSize: 13),
                   ),
-              ],
-            ),
-          ),
-
-          const Divider(height: 1, thickness: 1, color: Color(0xFFF0F0F5)),
-
-          // ── Body ─────────────────────────────────────────────────────────
-          if (isLoading)
-            const Padding(
-              padding: EdgeInsets.symmetric(vertical: 24),
-              child: Center(child: CircularProgressIndicator()),
-            )
-          else if (leaderboard.isEmpty)
-            const Padding(
-              padding: EdgeInsets.symmetric(vertical: 24),
-              child: Center(
-                child: Text(
-                  'Belum ada data nilai kuis.',
-                  style: TextStyle(color: Colors.grey, fontSize: 13),
                 ),
-              ),
-            )
-          else
-            ListView.separated(
-              shrinkWrap: true,
-              physics: const NeverScrollableScrollPhysics(),
-              itemCount: leaderboard.length,
-              separatorBuilder: (_, __) => const Divider(
-                height: 1,
-                thickness: 1,
-                indent: 16,
-                endIndent: 16,
-                color: Color(0xFFF0F0F5),
-              ),
-              itemBuilder: (context, index) {
-                final item = leaderboard[index];
-                final rank = item['rank'] as int? ?? (index + 1);
-                final isMe = item['is_me'] == true;
-                final avgNilai = (item['avg_nilai'] as num?)?.toDouble() ?? 0;
-                final kuisCount = item['kuis_count'] as int? ?? 0;
-                final name = item['name'] as String? ?? '—';
-                final kelas = item['kelas'] as String? ?? '—';
+              )
+            else
+              ListView.separated(
+                shrinkWrap: true,
+                physics: const NeverScrollableScrollPhysics(),
+                itemCount: visibleEntries.length,
+                separatorBuilder: (_, _) => const Divider(
+                  height: 1,
+                  thickness: 1,
+                  indent: 16,
+                  endIndent: 16,
+                  color: Color(0xFFF0F0F5),
+                ),
+                itemBuilder: (context, index) {
+                  final item = visibleEntries[index];
+                  final rank = item['rank'] as int? ?? (index + 1);
+                  final isMe = item['is_me'] == true;
+                  final avgNilai = (item['avg_nilai'] as num?)?.toDouble() ?? 0;
+                  final kuisCount = item['kuis_count'] as int? ?? 0;
+                  final name = item['name'] as String? ?? '—';
+                  final kelas = item['kelas'] as String? ?? '—';
 
-                return _LeaderboardRow(
-                  rank: rank,
-                  name: name,
-                  kelas: kelas,
-                  avgNilai: avgNilai,
-                  kuisCount: kuisCount,
-                  isMe: isMe,
-                );
-              },
-            ),
+                  return LeaderboardRow(
+                    rank: rank,
+                    name: name,
+                    kelas: kelas,
+                    avgNilai: avgNilai,
+                    kuisCount: kuisCount,
+                    isMe: isMe,
+                  );
+                },
+              ),
 
-          const SizedBox(height: 8),
-        ],
+            if (canViewAll)
+              SizedBox(
+                width: double.infinity,
+                child: TextButton.icon(
+                  onPressed: onTap,
+                  style: TextButton.styleFrom(
+                    alignment: Alignment.centerLeft,
+                    padding: const EdgeInsets.fromLTRB(16, 8, 16, 14),
+                  ),
+                  icon: const Icon(Icons.arrow_forward_rounded, size: 18),
+                  label: const Text('Lihat semua peringkat'),
+                ),
+              )
+            else
+              const SizedBox(height: 8),
+          ],
+        ),
       ),
     );
   }
 }
 
-class _LeaderboardRow extends StatelessWidget {
+class LeaderboardRow extends StatelessWidget {
   final int rank;
   final String name;
   final String kelas;
@@ -136,7 +165,8 @@ class _LeaderboardRow extends StatelessWidget {
   final int kuisCount;
   final bool isMe;
 
-  const _LeaderboardRow({
+  const LeaderboardRow({
+    super.key,
     required this.rank,
     required this.name,
     required this.kelas,
@@ -150,8 +180,8 @@ class _LeaderboardRow extends StatelessWidget {
     final isDark = Theme.of(context).brightness == Brightness.dark;
     final Color rowBg = isMe
         ? (isDark
-            ? const Color(0xFF1E3A8A).withValues(alpha: 0.35)
-            : const Color(0xFFE8F4FF))
+              ? const Color(0xFF1E3A8A).withValues(alpha: 0.35)
+              : const Color(0xFFE8F4FF))
         : Colors.transparent;
 
     Widget rankWidget;
@@ -216,7 +246,9 @@ class _LeaderboardRow extends StatelessWidget {
                     fontSize: 13,
                     fontWeight: isMe ? FontWeight.w700 : FontWeight.w500,
                     color: isMe
-                        ? (isDark ? const Color(0xFF93C5FD) : const Color(0xFF1565C0))
+                        ? (isDark
+                              ? const Color(0xFF93C5FD)
+                              : const Color(0xFF1565C0))
                         : AppColors.textPrimary(context),
                   ),
                   overflow: TextOverflow.ellipsis,

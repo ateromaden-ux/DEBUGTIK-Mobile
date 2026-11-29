@@ -91,12 +91,14 @@ class ModuleCard extends StatelessWidget {
   final LearningModule module;
   final int? index;
   final VoidCallback? onTap;
+  final bool compact;
 
   const ModuleCard({
     super.key,
     required this.module,
     this.index,
     this.onTap,
+    this.compact = false,
   });
 
   ModuleCardTheme _getTheme() {
@@ -116,12 +118,27 @@ class ModuleCard extends StatelessWidget {
         ? module.idMateri.replaceAll('id_materi: ', '').trim()
         : module.code;
 
+    if (compact) {
+      return _buildCompactCard(
+        context,
+        theme: theme,
+        isDone: isDone,
+        hasProgress: hasProgress,
+        percentInt: percentInt,
+        codeLabel: codeLabel,
+      );
+    }
+
     return Container(
       decoration: BoxDecoration(
         color: AppColors.cardBackground(context),
         borderRadius: BorderRadius.circular(20),
         border: Border.all(
-          color: isDone ? const Color(0xFFA7F3D0) : (Theme.of(context).brightness == Brightness.dark ? const Color(0xFF334155) : theme.borderColor),
+          color: isDone
+              ? const Color(0xFFA7F3D0)
+              : (Theme.of(context).brightness == Brightness.dark
+                    ? const Color(0xFF334155)
+                    : theme.borderColor),
           width: 1.2,
         ),
         boxShadow: [
@@ -275,7 +292,9 @@ class ModuleCard extends StatelessWidget {
                               style: TextStyle(
                                 fontSize: 12.5,
                                 fontWeight: FontWeight.w700,
-                                color: isDone ? const Color(0xFF059669) : AppColors.textPrimary(context),
+                                color: isDone
+                                    ? const Color(0xFF059669)
+                                    : AppColors.textPrimary(context),
                               ),
                             ),
                             Text(
@@ -312,10 +331,14 @@ class ModuleCard extends StatelessWidget {
                           vertical: 11,
                         ),
                         decoration: BoxDecoration(
-                          color: isDone ? const Color(0xFFECFDF5) : theme.lightBg,
+                          color: isDone
+                              ? const Color(0xFFECFDF5)
+                              : theme.lightBg,
                           borderRadius: BorderRadius.circular(12),
                           border: Border.all(
-                            color: isDone ? const Color(0xFFA7F3D0) : theme.borderColor,
+                            color: isDone
+                                ? const Color(0xFFA7F3D0)
+                                : theme.borderColor,
                             width: 1,
                           ),
                         ),
@@ -373,14 +396,6 @@ class ModuleCard extends StatelessWidget {
                                           ),
                                         ],
                                       ),
-                                      Text(
-                                        module.duration,
-                                        style: TextStyle(
-                                          fontSize: 10.5,
-                                          fontWeight: FontWeight.w600,
-                                          color: theme.primary,
-                                        ),
-                                      ),
                                     ],
                                   ),
                                   const SizedBox(height: 5),
@@ -416,15 +431,15 @@ class ModuleCard extends StatelessWidget {
                               color: isDone
                                   ? const Color(0xFFECFDF5)
                                   : (hasProgress
-                                      ? theme.lightBg
-                                      : const Color(0xFFF8FAFC)),
+                                        ? theme.lightBg
+                                        : const Color(0xFFF8FAFC)),
                               borderRadius: BorderRadius.circular(20),
                               border: Border.all(
                                 color: isDone
                                     ? const Color(0xFFA7F3D0)
                                     : (hasProgress
-                                        ? theme.borderColor
-                                        : const Color(0xFFE2E8F0)),
+                                          ? theme.borderColor
+                                          : const Color(0xFFE2E8F0)),
                               ),
                             ),
                             child: Row(
@@ -437,8 +452,8 @@ class ModuleCard extends StatelessWidget {
                                     color: isDone
                                         ? const Color(0xFF10B981)
                                         : (hasProgress
-                                            ? theme.primary
-                                            : AppColors.slate400),
+                                              ? theme.primary
+                                              : AppColors.slate400),
                                     shape: BoxShape.circle,
                                   ),
                                 ),
@@ -447,16 +462,16 @@ class ModuleCard extends StatelessWidget {
                                   isDone
                                       ? 'Selesai'
                                       : (hasProgress
-                                          ? 'Sedang Dipelajari'
-                                          : 'Belum dimulai'),
+                                            ? 'Sedang Dipelajari'
+                                            : 'Belum dimulai'),
                                   style: TextStyle(
                                     fontSize: 11.5,
                                     fontWeight: FontWeight.w600,
                                     color: isDone
                                         ? const Color(0xFF047857)
                                         : (hasProgress
-                                            ? theme.primary
-                                            : AppColors.slate600),
+                                              ? theme.primary
+                                              : AppColors.slate600),
                                   ),
                                 ),
                               ],
@@ -491,6 +506,181 @@ class ModuleCard extends StatelessWidget {
               ),
             ),
           ],
+        ),
+      ),
+    );
+  }
+
+  Widget _buildCompactCard(
+    BuildContext context, {
+    required ModuleCardTheme theme,
+    required bool isDone,
+    required bool hasProgress,
+    required int percentInt,
+    required String codeLabel,
+  }) {
+    final isDark = Theme.of(context).brightness == Brightness.dark;
+    final statusColor = isDone
+        ? AppColors.emerald700
+        : hasProgress
+        ? theme.primary
+        : AppColors.textSecondary(context);
+    final statusLabel = isDone
+        ? 'Selesai'
+        : hasProgress
+        ? 'Sedang belajar'
+        : 'Belum dimulai';
+
+    return Container(
+      decoration: BoxDecoration(
+        color: AppColors.cardBackground(context),
+        borderRadius: BorderRadius.circular(18),
+        border: Border.all(
+          color: isDone
+              ? AppColors.emerald200
+              : isDark
+              ? AppColors.slate700
+              : theme.borderColor,
+        ),
+        boxShadow: [
+          BoxShadow(
+            color: theme.primary.withValues(alpha: 0.06),
+            blurRadius: 10,
+            offset: const Offset(0, 3),
+          ),
+        ],
+      ),
+      child: Material(
+        color: Colors.transparent,
+        borderRadius: BorderRadius.circular(18),
+        child: InkWell(
+          onTap: onTap,
+          borderRadius: BorderRadius.circular(18),
+          child: Padding(
+            padding: const EdgeInsets.all(12),
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Row(
+                  children: [
+                    Container(
+                      width: 36,
+                      height: 36,
+                      decoration: BoxDecoration(
+                        color: theme.primary,
+                        borderRadius: BorderRadius.circular(12),
+                      ),
+                      child: const Icon(
+                        Icons.menu_book_rounded,
+                        size: 20,
+                        color: Colors.white,
+                      ),
+                    ),
+                    const SizedBox(width: 8),
+                    Expanded(
+                      child: Text(
+                        codeLabel,
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                        style: TextStyle(
+                          color: theme.primary,
+                          fontSize: 10,
+                          fontWeight: FontWeight.w700,
+                        ),
+                      ),
+                    ),
+                    Icon(
+                      Icons.arrow_outward_rounded,
+                      size: 18,
+                      color: theme.primary,
+                    ),
+                  ],
+                ),
+                const SizedBox(height: 12),
+                Text(
+                  module.title,
+                  maxLines: 2,
+                  overflow: TextOverflow.ellipsis,
+                  style: TextStyle(
+                    color: AppColors.textPrimary(context),
+                    fontSize: 14,
+                    fontWeight: FontWeight.w700,
+                    height: 1.2,
+                  ),
+                ),
+                const SizedBox(height: 5),
+                Text(
+                  module.categoryLabel,
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                  style: TextStyle(
+                    color: AppColors.textSecondary(context),
+                    fontSize: 11,
+                  ),
+                ),
+                const Spacer(),
+                if (isDone || hasProgress) ...[
+                  Row(
+                    children: [
+                      Expanded(
+                        child: Text(
+                          isDone ? '100% selesai' : '$percentInt% selesai',
+                          style: TextStyle(
+                            color: statusColor,
+                            fontSize: 11,
+                            fontWeight: FontWeight.w700,
+                          ),
+                        ),
+                      ),
+                      const Icon(
+                        Icons.check_circle_rounded,
+                        size: 15,
+                        color: AppColors.emerald600,
+                      ),
+                    ],
+                  ),
+                  const SizedBox(height: 5),
+                  ClipRRect(
+                    borderRadius: BorderRadius.circular(6),
+                    child: LinearProgressIndicator(
+                      value: isDone ? 1 : module.progressPercent,
+                      minHeight: 4,
+                      backgroundColor: AppColors.slate200,
+                      valueColor: AlwaysStoppedAnimation(
+                        isDone ? AppColors.emerald500 : theme.primary,
+                      ),
+                    ),
+                  ),
+                  const SizedBox(height: 8),
+                ],
+                Row(
+                  children: [
+                    Container(
+                      width: 7,
+                      height: 7,
+                      decoration: BoxDecoration(
+                        color: statusColor,
+                        shape: BoxShape.circle,
+                      ),
+                    ),
+                    const SizedBox(width: 6),
+                    Expanded(
+                      child: Text(
+                        statusLabel,
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                        style: TextStyle(
+                          color: statusColor,
+                          fontSize: 10,
+                          fontWeight: FontWeight.w600,
+                        ),
+                      ),
+                    ),
+                  ],
+                ),
+              ],
+            ),
+          ),
         ),
       ),
     );

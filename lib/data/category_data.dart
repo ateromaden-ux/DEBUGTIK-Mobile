@@ -5,5 +5,4 @@ const List<CategoryPill> kCategoryPills = [
   CategoryPill(label: 'HTML Dasar', value: 'html'),
   CategoryPill(label: 'CSS Dasar', value: 'css'),
   CategoryPill(label: 'JavaScript Dasar', value: 'js'),
-  CategoryPill(label: 'REST API', value: 'api'),
 ];

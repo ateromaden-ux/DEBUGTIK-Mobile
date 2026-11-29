@@ -1,4 +1,5 @@
 import 'dart:async';
+import 'dart:convert';
 import 'dart:io';
 import 'dart:typed_data';
 
@@ -12,21 +13,30 @@ import 'offline_cache_service.dart';
 import 'auth_service.dart';
 
 class ReaderService {
+  static const Duration _requestTimeout = Duration(seconds: 20);
   static Timer? _debounceTimer;
   static http.Client? _downloadClient;
   static final Map<int, Uint8List> _memoryCache = {};
 
   /// Menyusun URI lengkap dan mencegah double /api/api
   static Uri resolveUri(String endpoint) {
-    if (endpoint.startsWith('http://') || endpoint.startsWith('https://')) {
-      return Uri.parse(endpoint);
+    final parsedEndpoint = Uri.tryParse(endpoint);
+    if (parsedEndpoint != null && parsedEndpoint.hasScheme) {
+      final apiUri = Uri.parse(AppConfig.baseUrl);
+      if (parsedEndpoint.scheme != 'https' ||
+          parsedEndpoint.host != apiUri.host) {
+        throw ArgumentError.value(
+          endpoint,
+          'endpoint',
+          'Absolute file URLs must use the configured HTTPS host.',
+        );
+      }
+      return parsedEndpoint;
     }
-    var base = AppConfig.baseUrl;
-    var path = endpoint;
+    var base = AppConfig.baseUrl.replaceFirst(RegExp(r'/+$'), '');
+    var path = endpoint.startsWith('/') ? endpoint : '/$endpoint';
     if (base.endsWith('/api') && path.startsWith('/api/')) {
       base = base.substring(0, base.length - 4);
-    } else if (!path.startsWith('/')) {
-      path = '/$path';
     }
     return Uri.parse('$base$path');
   }
@@ -44,49 +54,68 @@ class ReaderService {
 
     final client = http.Client();
     try {
-      final response = await client.get(
-        resolveUri(endpoint),
-        headers: {
-          'Accept': 'image/*, application/vnd.openxmlformats-officedocument.wordprocessingml.document, application/json',
-          'Authorization': 'Bearer $token',
-        },
-      );
+      final response = await client
+          .get(
+            resolveUri(endpoint),
+            headers: {
+              'Accept': 'image/*, application/vnd.openxmlformats-officedocument.wordprocessingml.document, application/json',
+              'Authorization': 'Bearer $token',
+            },
+          )
+          .timeout(_requestTimeout);
 
-      if (response.statusCode == 401) {
-        throw const ApiException(
-          statusCode: 401,
-          message: 'Sesi telah berakhir. Silakan masuk kembali.',
-        );
-      }
-      if (response.statusCode == 403) {
-        throw const ApiException(
-          statusCode: 403,
-          message: 'Guru tidak mengizinkan akses ke berkas ini.',
-        );
-      }
-      if (response.statusCode == 404) {
-        throw const ApiException(
-          statusCode: 404,
-          message: 'Berkas materi tidak ditemukan di server.',
-        );
-      }
       if (response.statusCode >= 400) {
-        throw ApiException(
-          statusCode: response.statusCode,
-          message: 'Gagal mengambil berkas (${response.statusCode}).',
-        );
+        _throwDownloadError(response.statusCode, response.bodyBytes);
       }
 
       return response.bodyBytes;
-    } catch (e) {
-      if (e is ApiException) rethrow;
+    } on TimeoutException {
       throw const ApiException(
         statusCode: 0,
-        message: 'Tidak dapat terhubung ke server. Pastikan koneksi aktif.',
+        message: 'Koneksi timeout saat mengambil berkas. Silakan coba lagi.',
       );
+    } on IOException {
+      throw _connectionException();
+    } on http.ClientException {
+      throw _connectionException();
     } finally {
       client.close();
     }
+  }
+
+  static Never _throwDownloadError(int statusCode, List<int> responseBytes) {
+    String? apiMessage;
+    try {
+      final decoded = jsonDecode(utf8.decode(responseBytes));
+      if (decoded is Map<String, dynamic> &&
+          decoded['message'] is String &&
+          (decoded['message'] as String).isNotEmpty) {
+        apiMessage = decoded['message'] as String;
+      }
+    } on FormatException {
+      // Binary or HTML error responses use the status-specific message below.
+    }
+
+    if (statusCode == 401) ApiService.handleUnauthorizedResponse();
+    final message =
+        apiMessage ??
+        (statusCode == 401
+            ? 'Sesi telah berakhir. Silakan login kembali.'
+            : statusCode == 403
+            ? 'Anda tidak memiliki izin untuk mengakses berkas ini.'
+            : statusCode == 404
+            ? 'Berkas materi tidak ditemukan di server.'
+            : statusCode >= 500
+            ? 'Server sedang mengalami gangguan. Silakan coba beberapa saat lagi.'
+            : 'Gagal mengambil berkas ($statusCode).');
+    throw ApiException(statusCode: statusCode, message: message);
+  }
+
+  static ApiException _connectionException() {
+    return const ApiException(
+      statusCode: 0,
+      message: 'Tidak dapat terhubung ke server. Periksa koneksi internet.',
+    );
   }
 
   static Future<File> prepareAttachmentDownloadFile({
@@ -180,32 +209,22 @@ class ReaderService {
       });
 
     try {
-      final response = await _downloadClient!.send(request);
+      final response = await _downloadClient!
+          .send(request)
+          .timeout(_requestTimeout);
 
-      if (response.statusCode == 401) {
-        throw const ApiException(
-          statusCode: 401,
-          message: 'Sesi telah berakhir. Silakan masuk kembali.',
-        );
-      }
-      if (response.statusCode == 404) {
-        throw const ApiException(
-          statusCode: 404,
-          message: 'File materi tidak ditemukan di server.',
-        );
-      }
       if (response.statusCode >= 400) {
-        throw ApiException(
-          statusCode: response.statusCode,
-          message: 'Gagal mengambil dokumen PDF (${response.statusCode}).',
+        final errorBytes = await response.stream.toBytes().timeout(
+          _requestTimeout,
         );
+        _throwDownloadError(response.statusCode, errorBytes);
       }
 
       final contentLength = response.contentLength ?? 0;
       final bytesBuilder = BytesBuilder(copy: false);
       int downloaded = 0;
 
-      await for (final chunk in response.stream) {
+      await for (final chunk in response.stream.timeout(_requestTimeout)) {
         downloaded += chunk.length;
         bytesBuilder.add(chunk);
         if (contentLength > 0 && onProgress != null) {
@@ -237,12 +256,15 @@ class ReaderService {
       }
 
       return bytes;
-    } catch (e) {
-      if (e is ApiException) rethrow;
+    } on TimeoutException {
       throw const ApiException(
         statusCode: 0,
-        message: 'Tidak dapat terhubung ke server. Pastikan koneksi aktif.',
+        message: 'Koneksi timeout saat mengunduh PDF. Silakan coba lagi.',
       );
+    } on IOException {
+      throw _connectionException();
+    } on http.ClientException {
+      throw _connectionException();
     }
   }
 
@@ -365,31 +387,12 @@ class ReaderService {
     final client = http.Client();
     final safeFilename = _safePdfFilename(filename, attachmentId);
     try {
-      final response = await client.send(request);
-
-      if (response.statusCode == 401) {
-        throw const ApiException(
-          statusCode: 401,
-          message: 'Sesi telah berakhir. Silakan login kembali.',
-        );
-      }
-      if (response.statusCode == 403) {
-        throw const ApiException(
-          statusCode: 403,
-          message: 'Guru tidak mengizinkan pengunduhan untuk materi ini.',
-        );
-      }
-      if (response.statusCode == 404) {
-        throw const ApiException(
-          statusCode: 404,
-          message: 'File tidak ditemukan.',
-        );
-      }
+      final response = await client.send(request).timeout(_requestTimeout);
       if (response.statusCode >= 400) {
-        throw ApiException(
-          statusCode: response.statusCode,
-          message: 'Gagal mengunduh file (${response.statusCode}).',
+        final errorBytes = await response.stream.toBytes().timeout(
+          _requestTimeout,
         );
+        _throwDownloadError(response.statusCode, errorBytes);
       }
 
       final contentLength = response.contentLength ?? 0;
@@ -400,7 +403,7 @@ class ReaderService {
       final pdfSignature = <int>[];
 
       try {
-        await for (final chunk in response.stream) {
+        await for (final chunk in response.stream.timeout(_requestTimeout)) {
           if (pdfSignature.length < 5) {
             pdfSignature.addAll(chunk.take(5 - pdfSignature.length));
           }
@@ -429,12 +432,15 @@ class ReaderService {
       }
 
       return targetFile;
-    } catch (e) {
-      if (e is ApiException) rethrow;
+    } on TimeoutException {
       throw const ApiException(
         statusCode: 0,
-        message: 'Koneksi terputus saat mengunduh. Silakan coba lagi.',
+        message: 'Koneksi timeout saat mengunduh berkas. Silakan coba lagi.',
       );
+    } on IOException {
+      throw _connectionException();
+    } on http.ClientException {
+      throw _connectionException();
     } finally {
       client.close();
     }

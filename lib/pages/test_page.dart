@@ -305,11 +305,24 @@ class _TestPageState extends State<TestPage> {
                     ),
                   )
                 else
-                  ...visibleQuizzes.asMap().entries.map(
-                    (entry) => Padding(
-                      padding: const EdgeInsets.only(bottom: 14),
-                      child: _buildQuizCard(entry.value, entry.key),
-                    ),
+                  GridView.builder(
+                    shrinkWrap: true,
+                    physics: const NeverScrollableScrollPhysics(),
+                    itemCount: visibleQuizzes.length,
+                    gridDelegate:
+                        const SliverGridDelegateWithFixedCrossAxisCount(
+                          crossAxisCount: 2,
+                          crossAxisSpacing: 12,
+                          mainAxisSpacing: 12,
+                          mainAxisExtent: 204,
+                        ),
+                    itemBuilder: (context, index) {
+                      return _buildQuizCard(
+                        visibleQuizzes[index],
+                        index,
+                        compact: true,
+                      );
+                    },
                   ),
                 const QuizTipsCard(),
               ],
@@ -317,7 +330,7 @@ class _TestPageState extends State<TestPage> {
     );
   }
 
-  Widget _buildQuizCard(PublishedQuiz quiz, int index) {
+  Widget _buildQuizCard(PublishedQuiz quiz, int index, {bool compact = false}) {
     // Topik label — tambahkan info percobaan jika sudah pernah dikerjakan
     String topicLabel = quiz.guruName != null
         ? 'Guru: ${quiz.guruName}'
@@ -351,6 +364,7 @@ class _TestPageState extends State<TestPage> {
     return QuizModuleCard(
       module: stubModule,
       index: index,
+      compact: compact,
       // Tombol Ulangi / Mulai → langsung buka kuis (nilai pertama tetap tersimpan di backend)
       onStart: () => _openQuiz(quiz),
       onReview: null,

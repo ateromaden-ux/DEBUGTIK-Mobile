@@ -1,5 +1,6 @@
 import 'dart:async';
 import 'dart:convert';
+import 'dart:io';
 
 import 'package:flutter/material.dart';
 import 'package:http/http.dart' as http;
@@ -26,7 +27,22 @@ class ApiException implements Exception {
 }
 
 class ApiService {
-  static const Duration _timeout = Duration(seconds: 15);
+  static const Duration _timeout = Duration(seconds: 20);
+
+  static Uri _endpointUri(String endpoint) {
+    final parsedEndpoint = Uri.tryParse(endpoint);
+    if (parsedEndpoint != null && parsedEndpoint.hasScheme) {
+      throw ArgumentError.value(
+        endpoint,
+        'endpoint',
+        'Must be a relative API path.',
+      );
+    }
+
+    final baseUrl = AppConfig.baseUrl.replaceFirst(RegExp(r'/+$'), '');
+    final path = endpoint.startsWith('/') ? endpoint : '/$endpoint';
+    return Uri.parse('$baseUrl$path');
+  }
 
   static Map<String, String> _buildHeaders({String? token}) {
     return {
@@ -40,23 +56,39 @@ class ApiService {
     http.Response resp, {
     bool redirectOnUnauthorized = true,
   }) async {
-    Map<String, dynamic> body;
+    Map<String, dynamic>? body;
     try {
-      body = jsonDecode(resp.body) as Map<String, dynamic>;
-    } catch (_) {
-      body = {};
+      final decoded = jsonDecode(resp.body);
+      if (decoded is Map<String, dynamic>) body = decoded;
+    } on FormatException {
+      // Handled below with a user-facing message rather than a cast error.
     }
 
     if (resp.statusCode >= 200 && resp.statusCode < 300) {
+      if (body == null) {
+        throw ApiException(
+          statusCode: resp.statusCode,
+          message: 'Server mengirim respons yang tidak dapat dibaca.',
+        );
+      }
       return body;
     }
 
-    // Utamakan message di body
-    final msg =
-        body['message'] as String? ??
-        body['error'] as String? ??
-        'Terjadi kesalahan pada server (${resp.statusCode}).';
-    final errors = body['errors'] as Map<String, dynamic>?;
+    final responseMessage = body?['message'];
+    final responseError = body?['error'];
+    final msg = responseMessage is String && responseMessage.isNotEmpty
+        ? responseMessage
+        : responseError is String && responseError.isNotEmpty
+        ? responseError
+        : resp.statusCode >= 500
+        ? 'Server sedang mengalami gangguan. Silakan coba beberapa saat lagi.'
+        : body == null
+        ? 'Server mengirim respons yang tidak dapat dibaca.'
+        : 'Terjadi kesalahan pada server (${resp.statusCode}).';
+    final responseErrors = body?['errors'];
+    final errors = responseErrors is Map<String, dynamic>
+        ? responseErrors
+        : null;
 
     // Handle 401 secara global: hapus token & arahkan ke login
     if (resp.statusCode == 401 && redirectOnUnauthorized) {
@@ -69,6 +101,8 @@ class ApiService {
       errors: errors,
     );
   }
+
+  static void handleUnauthorizedResponse() => _redirectToLogin();
 
   static bool _isRedirecting = false;
 
@@ -94,7 +128,7 @@ class ApiService {
     String endpoint, {
     String? token,
   }) async {
-    final uri = Uri.parse('${AppConfig.baseUrl}$endpoint');
+    final uri = _endpointUri(endpoint);
     try {
       final resp = await http
           .get(uri, headers: _buildHeaders(token: token))
@@ -103,16 +137,20 @@ class ApiService {
     } on TimeoutException {
       throw const ApiException(
         statusCode: 0,
-        message:
-            'Koneksi timeout. Periksa internet atau pastikan server menyala.',
+        message: 'Koneksi timeout. Periksa internet lalu coba lagi.',
       );
-    } catch (e) {
-      if (e is ApiException) rethrow;
-      throw const ApiException(
-        statusCode: 0,
-        message: 'Tidak dapat terhubung ke server. Pastikan backend sedang berjalan.',
-      );
+    } on IOException {
+      throw _connectionException();
+    } on http.ClientException {
+      throw _connectionException();
     }
+  }
+
+  static ApiException _connectionException() {
+    return const ApiException(
+      statusCode: 0,
+      message: 'Tidak dapat terhubung ke server. Periksa koneksi internet.',
+    );
   }
 
   static Future<Map<String, dynamic>> post(
@@ -121,7 +159,7 @@ class ApiService {
     String? token,
     bool redirectOnUnauthorized = true,
   }) async {
-    final uri = Uri.parse('${AppConfig.baseUrl}$endpoint');
+    final uri = _endpointUri(endpoint);
     try {
       final resp = await http
           .post(
@@ -137,15 +175,12 @@ class ApiService {
     } on TimeoutException {
       throw const ApiException(
         statusCode: 0,
-        message:
-            'Koneksi timeout. Periksa internet atau pastikan server menyala.',
+        message: 'Koneksi timeout. Periksa internet lalu coba lagi.',
       );
-    } catch (e) {
-      if (e is ApiException) rethrow;
-      throw const ApiException(
-        statusCode: 0,
-        message: 'Tidak dapat terhubung ke server. Pastikan backend sedang berjalan.',
-      );
+    } on IOException {
+      throw _connectionException();
+    } on http.ClientException {
+      throw _connectionException();
     }
   }
 
@@ -154,7 +189,7 @@ class ApiService {
     Map<String, dynamic>? body,
     String? token,
   }) async {
-    final uri = Uri.parse('${AppConfig.baseUrl}$endpoint');
+    final uri = _endpointUri(endpoint);
     try {
       final resp = await http
           .put(
@@ -167,15 +202,12 @@ class ApiService {
     } on TimeoutException {
       throw const ApiException(
         statusCode: 0,
-        message:
-            'Koneksi timeout. Periksa internet atau pastikan server menyala.',
+        message: 'Koneksi timeout. Periksa internet lalu coba lagi.',
       );
-    } catch (e) {
-      if (e is ApiException) rethrow;
-      throw const ApiException(
-        statusCode: 0,
-        message: 'Tidak dapat terhubung ke server. Pastikan backend sedang berjalan.',
-      );
+    } on IOException {
+      throw _connectionException();
+    } on http.ClientException {
+      throw _connectionException();
     }
   }
 
@@ -187,7 +219,7 @@ class ApiService {
     String? fileKey,
     String? token,
   }) async {
-    final uri = Uri.parse('${AppConfig.baseUrl}$endpoint');
+    final uri = _endpointUri(endpoint);
     final request = http.MultipartRequest('POST', uri);
 
     if (token != null) {
@@ -208,20 +240,18 @@ class ApiService {
 
     try {
       final streamedResponse = await request.send().timeout(_timeout);
-      final resp = await http.Response.fromStream(streamedResponse);
+      final resp = await http.Response.fromStream(streamedResponse)
+          .timeout(_timeout);
       return await _handleResponse(resp);
     } on TimeoutException {
       throw const ApiException(
         statusCode: 0,
-        message:
-            'Koneksi timeout. Periksa internet atau pastikan server menyala.',
+        message: 'Koneksi timeout. Periksa internet lalu coba lagi.',
       );
-    } catch (e) {
-      if (e is ApiException) rethrow;
-      throw const ApiException(
-        statusCode: 0,
-        message: 'Tidak dapat terhubung ke server. Pastikan backend sedang berjalan.',
-      );
+    } on IOException {
+      throw _connectionException();
+    } on http.ClientException {
+      throw _connectionException();
     }
   }
 }

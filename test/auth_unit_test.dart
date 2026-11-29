@@ -9,20 +9,8 @@ void main() {
     SharedPreferences.setMockInitialValues({});
   });
 
-  test('Auth flow - login with API mock response stores token and user', () async {
-    // Verifikasi initial state
+  test('Auth state starts logged out when storage is empty', () async {
     expect(await AuthService.hasToken(), false);
     expect(await AuthService.isLoggedIn(), false);
-
-    // Test register API call
-    try {
-      final user = await AuthService.loginWithApi('budi.test@gmail.com', 'password123');
-      expect(user.email, 'budi.test@gmail.com');
-      expect(await AuthService.hasToken(), true);
-      expect(await AuthService.isLoggedIn(), true);
-    } catch (_) {
-      // Normal jika offline / tidak connect ke localhost di context headless test
-    }
   });
 }
-

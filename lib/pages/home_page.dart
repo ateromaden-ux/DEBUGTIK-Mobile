@@ -9,7 +9,6 @@ import '../widgets/category_pills.dart';
 import '../widgets/greeting_section.dart';
 import '../widgets/main_scaffold.dart';
 import '../widgets/module_card.dart';
-import '../widgets/animated_fab.dart';
 import '../theme/app_colors.dart';
 import 'open_materi_attachment.dart';
 
@@ -191,7 +190,6 @@ class _HomePageState extends State<HomePage> {
   @override
   Widget build(BuildContext context) {
     final modules = _filteredModules;
-    final scheme = Theme.of(context).colorScheme;
 
     return MainScaffold(
       currentIndex: 0,
@@ -257,90 +255,29 @@ class _HomePageState extends State<HomePage> {
                     ),
                   )
                 else
-                  ...modules.asMap().entries.map((entry) {
-                    final idx = entry.key;
-                    final m = entry.value;
-                    return Padding(
-                      padding: const EdgeInsets.only(bottom: 14),
-                      child: ModuleCard(
-                        module: m,
-                        index: idx,
-                        onTap: () => _openModuleDirectly(m),
-                      ),
-                    );
-                  }),
+                  GridView.builder(
+                    shrinkWrap: true,
+                    physics: const NeverScrollableScrollPhysics(),
+                    itemCount: modules.length,
+                    gridDelegate:
+                        const SliverGridDelegateWithFixedCrossAxisCount(
+                          crossAxisCount: 2,
+                          crossAxisSpacing: 12,
+                          mainAxisSpacing: 12,
+                          mainAxisExtent: 204,
+                        ),
+                    itemBuilder: (context, index) {
+                      final module = modules[index];
+                      return ModuleCard(
+                        module: module,
+                        index: index,
+                        compact: true,
+                        onTap: () => _openModuleDirectly(module),
+                      );
+                    },
+                  ),
                 const SizedBox(height: 8),
               ],
-      ),
-      floatingActionButton: AnimatedFAB(
-        onPressed: () {
-          showModalBottomSheet(
-            context: context,
-            backgroundColor: scheme.surfaceContainerLow,
-            shape: const RoundedRectangleBorder(
-              borderRadius: BorderRadius.vertical(top: Radius.circular(20)),
-            ),
-            builder: (context) {
-              return Padding(
-                padding: const EdgeInsets.all(24.0),
-                child: Column(
-                  mainAxisSize: MainAxisSize.min,
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    Row(
-                      children: [
-                        Icon(
-                          Icons.lightbulb,
-                          color: scheme.secondary,
-                          size: 24,
-                        ),
-                        const SizedBox(width: 8),
-                        Text(
-                          'Tips Coding Pemula',
-                          style: TextStyle(
-                            fontSize: 16,
-                            fontWeight: FontWeight.bold,
-                            color: scheme.onSurface,
-                          ),
-                        ),
-                      ],
-                    ),
-                    const SizedBox(height: 12),
-                    Text(
-                      '1. Selalu periksa tag buka dan tutup (<p>...</p>) agar struktur HTML tidak rusak.\n'
-                      '2. Perhatikan huruf kapital/kecil (case-sensitive) pada penulisan sintaks.\n'
-                      '3. Gunakan fitur console.log() atau print() untuk melacak error (debugging).',
-                      style: TextStyle(
-                        fontSize: 13,
-                        color: scheme.onSurfaceVariant,
-                        height: 1.5,
-                      ),
-                    ),
-                    const SizedBox(height: 20),
-                    SizedBox(
-                      width: double.infinity,
-                      child: ElevatedButton(
-                        style: ElevatedButton.styleFrom(
-                          backgroundColor: scheme.primary,
-                          foregroundColor: scheme.onPrimary,
-                          shape: RoundedRectangleBorder(
-                            borderRadius: BorderRadius.circular(12),
-                          ),
-                        ),
-                        onPressed: () => Navigator.pop(context),
-                        child: const Text('Mengerti'),
-                      ),
-                    ),
-                  ],
-                ),
-              );
-            },
-          );
-        },
-        backgroundColor: scheme.primary,
-        foregroundColor: scheme.onPrimary,
-        icon: Icons.lightbulb_outline,
-        label: 'Tips Coding',
       ),
     );
   }

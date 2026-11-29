@@ -18,6 +18,7 @@ class QuizModuleCard extends StatelessWidget {
   final int? index;
   final VoidCallback onStart;
   final VoidCallback? onReview;
+  final bool compact;
 
   const QuizModuleCard({
     super.key,
@@ -25,6 +26,7 @@ class QuizModuleCard extends StatelessWidget {
     this.index,
     required this.onStart,
     this.onReview,
+    this.compact = false,
   });
 
   ModuleCardTheme _getTheme() {
@@ -41,22 +43,35 @@ class QuizModuleCard extends StatelessWidget {
     final statusColor = isCompleted
         ? const Color(0xFF047857)
         : isImprovement
-            ? const Color(0xFFB45309)
-            : const Color(0xFFB91C1C);
+        ? const Color(0xFFB45309)
+        : const Color(0xFFB91C1C);
     final statusBackground = isCompleted
         ? const Color(0xFFECFDF5)
         : isImprovement
-            ? const Color(0xFFFFFBEB)
-            : const Color(0xFFFEF2F2);
+        ? const Color(0xFFFFFBEB)
+        : const Color(0xFFFEF2F2);
     final statusBorder = isCompleted
         ? const Color(0xFFA7F3D0)
         : isImprovement
-            ? const Color(0xFFFDE68A)
-            : const Color(0xFFFECACA);
+        ? const Color(0xFFFDE68A)
+        : const Color(0xFFFECACA);
 
     final codeLabel = module.idKuis.isNotEmpty
         ? module.idKuis
         : (module.materiId.isNotEmpty ? 'KUIS-${module.materiId}' : 'KUIS-TIK');
+
+    if (compact) {
+      return _buildCompactCard(
+        context,
+        theme: theme,
+        isCompleted: isCompleted,
+        isImprovement: isImprovement,
+        isNew: isNew,
+        statusColor: statusColor,
+        statusBorder: statusBorder,
+        codeLabel: codeLabel,
+      );
+    }
 
     return Container(
       decoration: BoxDecoration(
@@ -66,10 +81,10 @@ class QuizModuleCard extends StatelessWidget {
           color: isCompleted
               ? const Color(0xFFA7F3D0)
               : isNew
-                  ? statusBorder
-                  : (Theme.of(context).brightness == Brightness.dark
-                      ? const Color(0xFF334155)
-                      : theme.borderColor),
+              ? statusBorder
+              : (Theme.of(context).brightness == Brightness.dark
+                    ? const Color(0xFF334155)
+                    : theme.borderColor),
           width: 1.2,
         ),
         boxShadow: [
@@ -267,15 +282,15 @@ class QuizModuleCard extends StatelessWidget {
                           color: isCompleted
                               ? const Color(0xFFECFDF5)
                               : isNew
-                                  ? statusBackground
-                                  : theme.lightBg,
+                              ? statusBackground
+                              : theme.lightBg,
                           borderRadius: BorderRadius.circular(12),
                           border: Border.all(
                             color: isCompleted
                                 ? const Color(0xFFA7F3D0)
                                 : isNew
-                                    ? statusBorder
-                                    : theme.borderColor,
+                                ? statusBorder
+                                : theme.borderColor,
                             width: 1,
                           ),
                         ),
@@ -303,27 +318,27 @@ class QuizModuleCard extends StatelessWidget {
                                   ),
                                 ],
                               )
-                              : isNew
-                                  ? Row(
-                                      children: [
-                                        const Icon(
-                                          Icons.error_outline_rounded,
-                                          size: 16,
-                                          color: Color(0xFFB91C1C),
-                                        ),
-                                        const SizedBox(width: 8),
-                                        const Expanded(
-                                          child: Text(
-                                            'Belum dikerjakan. Mulai kuis untuk mendapatkan nilai.',
-                                            style: TextStyle(
-                                              fontSize: 12,
-                                              fontWeight: FontWeight.w600,
-                                              color: Color(0xFFB91C1C),
-                                            ),
-                                          ),
-                                        ),
-                                      ],
-                                    )
+                            : isNew
+                            ? Row(
+                                children: [
+                                  const Icon(
+                                    Icons.error_outline_rounded,
+                                    size: 16,
+                                    color: Color(0xFFB91C1C),
+                                  ),
+                                  const SizedBox(width: 8),
+                                  const Expanded(
+                                    child: Text(
+                                      'Belum dikerjakan. Mulai kuis untuk mendapatkan nilai.',
+                                      style: TextStyle(
+                                        fontSize: 12,
+                                        fontWeight: FontWeight.w600,
+                                        color: Color(0xFFB91C1C),
+                                      ),
+                                    ),
+                                  ),
+                                ],
+                              )
                             : Column(
                                 crossAxisAlignment: CrossAxisAlignment.start,
                                 children: [
@@ -362,8 +377,7 @@ class QuizModuleCard extends StatelessWidget {
                                   ),
                                   const SizedBox(height: 5),
                                   Text(
-                                    module.topicNote ??
-                                        'Jawab pertanyaan pilihan ganda untuk menguji pemahaman.',
+                                    module.topicNote ?? 'Jawab pertanyaan pilihan ganda untuk menguji pemahaman.',
                                     style: const TextStyle(
                                       fontSize: 12,
                                       color: AppColors.slate800,
@@ -409,8 +423,8 @@ class QuizModuleCard extends StatelessWidget {
                                   isCompleted
                                       ? 'Lulus'
                                       : (isImprovement
-                                          ? 'Perlu Perbaikan'
-                                          : 'Belum dikerjakan'),
+                                            ? 'Perlu Perbaikan'
+                                            : 'Belum dikerjakan'),
                                   style: TextStyle(
                                     fontSize: 11.5,
                                     fontWeight: FontWeight.w600,
@@ -429,8 +443,8 @@ class QuizModuleCard extends StatelessWidget {
                                 isCompleted
                                     ? 'Ulangi'
                                     : (isImprovement
-                                        ? 'Perbaiki'
-                                        : 'Mulai Kuis'),
+                                          ? 'Perbaiki'
+                                          : 'Mulai Kuis'),
                                 style: TextStyle(
                                   fontSize: 13,
                                   fontWeight: FontWeight.w700,
@@ -453,6 +467,180 @@ class QuizModuleCard extends StatelessWidget {
               ),
             ),
           ],
+        ),
+      ),
+    );
+  }
+
+  Widget _buildCompactCard(
+    BuildContext context, {
+    required ModuleCardTheme theme,
+    required bool isCompleted,
+    required bool isImprovement,
+    required bool isNew,
+    required Color statusColor,
+    required Color statusBorder,
+    required String codeLabel,
+  }) {
+    final statusLabel = isCompleted
+        ? 'Lulus'
+        : isImprovement
+        ? 'Perlu diperbaiki'
+        : 'Belum dikerjakan';
+    final scoreColor = isCompleted ? AppColors.emerald500 : AppColors.amber500;
+
+    return Container(
+      decoration: BoxDecoration(
+        color: AppColors.cardBackground(context),
+        borderRadius: BorderRadius.circular(18),
+        border: Border.all(
+          color: isCompleted
+              ? AppColors.emerald200
+              : isNew
+              ? statusBorder
+              : (Theme.of(context).brightness == Brightness.dark
+                    ? AppColors.slate700
+                    : theme.borderColor),
+        ),
+        boxShadow: [
+          BoxShadow(
+            color: theme.primary.withValues(alpha: 0.06),
+            blurRadius: 10,
+            offset: const Offset(0, 3),
+          ),
+        ],
+      ),
+      child: Material(
+        color: Colors.transparent,
+        borderRadius: BorderRadius.circular(18),
+        child: InkWell(
+          onTap: onStart,
+          borderRadius: BorderRadius.circular(18),
+          child: Padding(
+            padding: const EdgeInsets.all(12),
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Row(
+                  children: [
+                    Container(
+                      width: 36,
+                      height: 36,
+                      decoration: BoxDecoration(
+                        color: theme.primary,
+                        borderRadius: BorderRadius.circular(12),
+                      ),
+                      child: const Icon(
+                        Icons.quiz_rounded,
+                        size: 20,
+                        color: Colors.white,
+                      ),
+                    ),
+                    const SizedBox(width: 8),
+                    Expanded(
+                      child: Text(
+                        codeLabel,
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                        style: TextStyle(
+                          color: theme.primary,
+                          fontSize: 10,
+                          fontWeight: FontWeight.w700,
+                        ),
+                      ),
+                    ),
+                    Icon(
+                      Icons.arrow_outward_rounded,
+                      size: 18,
+                      color: theme.primary,
+                    ),
+                  ],
+                ),
+                const SizedBox(height: 12),
+                Text(
+                  module.title,
+                  maxLines: 2,
+                  overflow: TextOverflow.ellipsis,
+                  style: TextStyle(
+                    color: AppColors.textPrimary(context),
+                    fontSize: 14,
+                    fontWeight: FontWeight.w700,
+                    height: 1.2,
+                  ),
+                ),
+                const SizedBox(height: 5),
+                Text(
+                  '${module.totalQuestions} soal · KKM ${module.kkmPercent}%',
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                  style: TextStyle(
+                    color: AppColors.textSecondary(context),
+                    fontSize: 11,
+                  ),
+                ),
+                const Spacer(),
+                if (!isNew && module.score != null) ...[
+                  Row(
+                    children: [
+                      Expanded(
+                        child: Text(
+                          'Nilai ${module.score}/100',
+                          style: TextStyle(
+                            color: scoreColor,
+                            fontSize: 11,
+                            fontWeight: FontWeight.w700,
+                          ),
+                        ),
+                      ),
+                      Icon(
+                        isCompleted
+                            ? Icons.check_circle_rounded
+                            : Icons.trending_up_rounded,
+                        size: 15,
+                        color: scoreColor,
+                      ),
+                    ],
+                  ),
+                  const SizedBox(height: 5),
+                  ClipRRect(
+                    borderRadius: BorderRadius.circular(6),
+                    child: LinearProgressIndicator(
+                      value: (module.score! / 100).clamp(0, 1),
+                      minHeight: 4,
+                      backgroundColor: AppColors.slate200,
+                      valueColor: AlwaysStoppedAnimation(scoreColor),
+                    ),
+                  ),
+                  const SizedBox(height: 8),
+                ],
+                Row(
+                  children: [
+                    Container(
+                      width: 7,
+                      height: 7,
+                      decoration: BoxDecoration(
+                        color: statusColor,
+                        shape: BoxShape.circle,
+                      ),
+                    ),
+                    const SizedBox(width: 6),
+                    Expanded(
+                      child: Text(
+                        statusLabel,
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                        style: TextStyle(
+                          color: statusColor,
+                          fontSize: 10,
+                          fontWeight: FontWeight.w600,
+                        ),
+                      ),
+                    ),
+                  ],
+                ),
+              ],
+            ),
+          ),
         ),
       ),
     );

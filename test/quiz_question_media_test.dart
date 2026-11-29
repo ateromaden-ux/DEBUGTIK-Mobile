@@ -1,5 +1,6 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:mobile_project/config/app_config.dart';
 import 'package:mobile_project/models/quiz.dart';
 import 'package:mobile_project/pages/modal_test_page.dart';
 
@@ -124,7 +125,7 @@ void main() {
     final questionImage = tester.widget<Image>(find.byType(Image).first);
     expect(
       (questionImage.image as NetworkImage).url,
-      'http://10.0.2.2:8000/api/kuis/gambar/10',
+      Uri.parse(AppConfig.baseUrl).resolve('/api/kuis/gambar/10').toString(),
     );
     await tester.pumpWidget(const SizedBox.shrink());
   });
